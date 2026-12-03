@@ -2893,3 +2893,150 @@ fn paper_candidates_find_invoices_and_skip_replies() {
     let subjects: Vec<&str> = got.iter().map(|(m, _)| m.subject.as_str()).collect();
     assert_eq!(subjects, ["Your receipt from Coffee", "Faktura 2026-041"]);
 }
+
+#[test]
+fn search_excludes_trash_junk_and_drafts_unless_asked() {
+    let (store, account, inbox, _) = setup();
+    let trash = store.upsert_folder(account, "Trash", "trash").unwrap();
+    let junk = store.upsert_folder(account, "Spam", "junk").unwrap();
+    let drafts = store.upsert_folder(account, "Drafts", "drafts").unwrap();
+    store.insert_messages(account, inbox, &[message(1, "Invoice live", 400)]).unwrap();
+    store.insert_messages(account, trash, &[message(2, "Invoice trashed", 300)]).unwrap();
+    store.insert_messages(account, junk, &[message(3, "Invoice spam", 200)]).unwrap();
+    store.insert_messages(account, drafts, &[message(4, "Invoice draft", 100)]).unwrap();
+
+    let subjects = |q: &str| -> Vec<String> {
+        store.search(q, None, 10).unwrap().rows.into_iter().map(|r| r.subject).collect()
+    };
+    assert_eq!(subjects("invoice"), ["Invoice live"]);
+    assert_eq!(store.search_count("invoice").unwrap(), 1);
+    assert_eq!(subjects("invoice in:trash"), ["Invoice trashed"]);
+    assert_eq!(subjects("invoice in:spam"), ["Invoice spam"]);
+    assert_eq!(subjects("invoice in:drafts"), ["Invoice draft"]);
+    assert_eq!(store.search_count("invoice in:trash").unwrap(), 1);
+}
+
+#[test]
+fn search_pagination_fills_page_and_sets_has_more_past_duplicates() {
+    let (store, account, inbox, archive) = setup();
+    // Five unique messages, each duplicated in both inbox and archive (10 raw rows).
+    for uid in 1..=5u32 {
+        let m = NewMessage {
+            message_id: Some(format!("dup-{uid}@example.com")),
+            ..message(uid, &format!("Invoice {uid}"), uid as i64 * 100)
+        };
+        store.insert_messages(account, inbox, std::slice::from_ref(&m)).unwrap();
+        store.insert_messages(account, archive, &[m]).unwrap();
+    }
+    let page1 = store.search("invoice", None, 3).unwrap();
+    assert_eq!(page1.rows.len(), 3, "duplicates must not shrink the page");
+    assert!(page1.has_more, "two more unique matches remain");
+    let last = page1.rows.last().unwrap();
+    let page2 = store.search("invoice", Some(Cursor { date: last.date, id: last.id }), 3).unwrap();
+    assert_eq!(page2.rows.len(), 2);
+    assert!(!page2.has_more);
+}
+
+#[test]
+fn trashing_mail_already_in_trash_deletes_permanently() {
+    let (store, account, _, _) = setup();
+    let trash = store.upsert_folder(account, "Trash", "trash").unwrap();
+    store.insert_messages(account, trash, &[message(10, "Old junk", 100)]).unwrap();
+    let row_id = store.list(&ListTarget::Folder(trash), None, 10).unwrap()[0].id;
+
+    let applied = store.apply(&[row_id], Action::Trash, 5).unwrap();
+    assert!(applied.token.is_empty(), "permanent delete has no undo token");
+    assert!(store.list(&ListTarget::Folder(trash), None, 10).unwrap().is_empty());
+    let pending = store.pending_uids(account, "Trash").unwrap();
+    assert!(pending.contains(&10), "sync must not re-fetch uid before expunge runs");
+    let due = store.claim_due(account).unwrap();
+    assert_eq!(due.len(), 1);
+    assert!(
+        matches!(due[0].1, OutboxOp::Delete { ref folder, ref uids, .. } if folder == "Trash" && uids == &[10])
+    );
+}
+
+#[test]
+fn trashing_gmail_mail_moves_all_folder_copies_and_undo_restores_them() {
+    let store = Store::open_in_memory().unwrap();
+    let mut cfg = config();
+    cfg.imap_host = "imap.gmail.com".into();
+    let account = store.add_account(&cfg).unwrap().id;
+    let inbox = store.upsert_folder(account, "INBOX", "inbox").unwrap();
+    let all = store.upsert_folder(account, "[Gmail]/All Mail", "all").unwrap();
+    let trash = store.upsert_folder(account, "[Gmail]/Trash", "trash").unwrap();
+
+    let m1 = NewMessage { message_id: Some("gm1@x".into()), ..message(11, "Receipt", 100) };
+    let m2 = NewMessage { message_id: Some("gm1@x".into()), ..message(501, "Receipt", 100) };
+    store.insert_messages(account, inbox, &[m1]).unwrap();
+    store.insert_messages(account, all, &[m2]).unwrap();
+    let inbox_row = store.list(&ListTarget::Folder(inbox), None, 10).unwrap()[0].id;
+
+    let applied = store.apply(&[inbox_row], Action::Trash, 5).unwrap();
+    assert_eq!(applied.token.len(), 1);
+    assert!(store.list(&ListTarget::Folder(inbox), None, 10).unwrap().is_empty());
+    assert!(store.list(&ListTarget::Folder(all), None, 10).unwrap().is_empty());
+    assert!(store.search("receipt", None, 10).unwrap().rows.is_empty(), "gone from search immediately");
+    assert!(store.pending_uids(account, "INBOX").unwrap().contains(&11));
+    assert!(store.pending_uids(account, "[Gmail]/All Mail").unwrap().contains(&501));
+
+    // Undo restores both copies to their original folders and UIDs.
+    assert!(store.undo(&applied.token).unwrap());
+    assert_eq!(store.list(&ListTarget::Folder(inbox), None, 10).unwrap().len(), 1);
+    assert_eq!(store.list(&ListTarget::Folder(all), None, 10).unwrap().len(), 1);
+    assert_eq!(store.search("receipt", None, 10).unwrap().rows.len(), 1);
+
+    // Trash again and simulate server COPYUID placing it in Trash: sibling `uid IS NULL` copy is cleaned up.
+    let applied = store.apply(&[inbox_row], Action::Trash, 0).unwrap();
+    assert_eq!(applied.token.len(), 1);
+    store.moved(account, "[Gmail]/Trash", &[(inbox_row, 9001)]).unwrap();
+    let in_trash = store.list(&ListTarget::Folder(trash), None, 10).unwrap();
+    assert_eq!(in_trash.len(), 1, "extra moved duplicate in Trash is cleaned up");
+}
+
+#[test]
+fn deleting_orphaned_draft_removes_it_locally() {
+    let (store, account, _, _) = setup();
+    let drafts = store.upsert_folder(account, "Drafts", "drafts").unwrap();
+    store.upsert_folder(account, "Trash", "trash").unwrap();
+    store
+        .conn()
+        .execute(
+            "INSERT INTO messages (account_id, folder_id, uid, message_id, thread_id, subject, from_name, from_addr, to_addrs, date, snippet, seen, body_state)
+             VALUES (?1, ?2, NULL, 'orphan@x', 'orphan@x', 'Stuck draft', '', '', '', 100, '', 1, 'full')",
+            params![account, drafts],
+        )
+        .unwrap();
+    let id = store.list(&ListTarget::Folder(drafts), None, 10).unwrap()[0].id;
+    let applied = store.apply(&[id], Action::Trash, 5).unwrap();
+    assert!(applied.token.is_empty());
+    assert!(store.list(&ListTarget::Folder(drafts), None, 10).unwrap().is_empty());
+}
+
+#[test]
+fn snippets_become_searchable_in_fts() {
+    let (store, account, inbox, _) = setup();
+    let mut m = message(1, "Plain subject", 100);
+    m.headers_only = true;
+    m.body_text = None;
+    m.snippet = String::new();
+    store.insert_messages(account, inbox, &[m]).unwrap();
+    assert!(store.search("xylophone", None, 10).unwrap().rows.is_empty());
+    store.set_snippets(inbox, &[(1, "Contains the word xylophone in preview".into())]).unwrap();
+    assert_eq!(store.search("xylophone", None, 10).unwrap().rows.len(), 1);
+}
+
+#[test]
+fn filter_search_ids_respects_query_filters() {
+    let (store, account, inbox, _) = setup();
+    let mut a = message(1, "Invoice", 100);
+    a.from_addr = "alice@example.com".into();
+    let mut b = message(2, "Invoice", 200);
+    b.from_addr = "bob@example.com".into();
+    store.insert_messages(account, inbox, &[a, b]).unwrap();
+    let all_ids: Vec<i64> =
+        store.list(&ListTarget::Folder(inbox), None, 10).unwrap().into_iter().map(|r| r.id).collect();
+    let filtered = store.filter_search_ids("from:alice invoice", &all_ids).unwrap();
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].from_addr, "alice@example.com");
+}

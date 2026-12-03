@@ -695,79 +695,179 @@ impl Store {
 
     /// Search with the search box's language (`query::parse`): words over subject, sender and body as prefixes,
     /// plus filters. Newest first, a page at a time: `before` is the last row of the page shown (idea 107).
+    /// Trash, Spam and Drafts are left out unless the query explicitly names a folder (`in:` or `label:`).
     pub fn search(&self, input: &str, before: Option<Cursor>, limit: i64) -> Result<SearchResult> {
         let q = crate::query::parse(input, now());
-        if q.is_empty() {
+        if q.is_empty() || limit <= 0 {
             return Ok(SearchResult::default());
         }
+        let want = limit as usize;
         let conn = self.reader();
-        let mut conditions = Vec::new();
-        let mut values: Vec<Value> = Vec::new();
+        let mut base_conditions = Vec::new();
+        let mut base_values: Vec<Value> = Vec::new();
+        if !q.has_folder {
+            base_conditions.push(
+                "m.folder_id NOT IN (SELECT id FROM folders WHERE role IN ('trash', 'junk', 'drafts'))"
+                    .to_string(),
+            );
+        }
         if !q.fts_not.is_empty() {
-            conditions
+            base_conditions
                 .push("m.id NOT IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?)".to_string());
-            values.push(Value::Text(q.fts_not.clone()));
+            base_values.push(Value::Text(q.fts_not.clone()));
         }
-        conditions.extend(q.conditions);
-        values.extend(q.params);
+        base_conditions.extend(q.conditions);
+        base_values.extend(q.params);
+
+        let mut noted_conditions = base_conditions.clone();
+        let mut noted_values = base_values.clone();
         if let Some(c) = before {
-            conditions.push("(m.date < ? OR (m.date = ? AND m.id < ?))".to_string());
-            values.extend([Value::Integer(c.date), Value::Integer(c.date), Value::Integer(c.id)]);
+            noted_conditions.push("(m.date < ? OR (m.date = ? AND m.id < ?))".to_string());
+            noted_values.extend([Value::Integer(c.date), Value::Integer(c.date), Value::Integer(c.id)]);
         }
-        let noted = self.noted(&conn, &q.words, &conditions, &values, limit)?;
-        let mut rows = None;
-        if !q.fts.is_empty() {
-            rows = self.newest_matches(&conn, &q.fts, &conditions, &values, limit)?;
-            conditions.insert(0, "messages_fts MATCH ?".to_string());
-            values.insert(0, Value::Text(q.fts.clone()));
-        }
-        let mut rows = match rows {
-            Some(rows) => rows,
-            None => {
-                let mut sql = format!("SELECT {ROW} FROM messages m");
-                if !q.fts.is_empty() {
-                    sql.push_str(" JOIN messages_fts ON messages_fts.rowid = m.id");
-                }
-                sql.push_str(&format!(
-                    " WHERE {} ORDER BY m.date DESC, m.id DESC LIMIT ?",
-                    conditions.join(" AND ")
-                ));
-                values.push(Value::Integer(limit));
-                let mut stmt = conn.prepare_cached(&sql)?;
-                let rows = stmt
-                    .query_map(rusqlite::params_from_iter(values), row)?
-                    .collect::<rusqlite::Result<_>>()?;
-                rows
+        let noted = self.noted(&conn, &q.words, &noted_conditions, &noted_values, limit + 1)?;
+
+        // Fetch in batches past any duplicate copies (e.g. Gmail's Sent Mail + All Mail) so a page fills up to
+        // `limit` unique messages and `has_more` is exact. When paging (`before.is_some()`), also skip a duplicate
+        // copy of a message whose newer matching copy already appeared on an earlier page.
+        let mut ids_stmt = conn.prepare_cached("SELECT message_id FROM messages WHERE id = ?1")?;
+        let mut shown_stmt = if before.is_some() {
+            let mut conds = vec![
+                "m.account_id = ?".to_string(),
+                "m.message_id = ?".to_string(),
+                "(m.date > ? OR (m.date = ? AND m.id >= ?))".to_string(),
+            ];
+            conds.extend(base_conditions.iter().cloned());
+            if !q.fts.is_empty() {
+                conds.push(
+                    "EXISTS (SELECT 1 FROM messages_fts WHERE rowid = m.id AND messages_fts MATCH ?)"
+                        .to_string(),
+                );
             }
+            Some(conn.prepare_cached(&format!(
+                "SELECT EXISTS (SELECT 1 FROM messages m WHERE {})",
+                conds.join(" AND ")
+            ))?)
+        } else {
+            None
         };
+        let mut seen: HashSet<(i64, String)> = HashSet::new();
+        let mut kept: Vec<MessageRow> = Vec::with_capacity(want);
+        let mut at = before;
+        let mut has_more = false;
+        loop {
+            let need = want.saturating_sub(kept.len());
+            let batch = (need + 32).max(33) as i64;
+            let mut conditions = base_conditions.clone();
+            let mut values = base_values.clone();
+            if let Some(c) = at {
+                conditions.push("(m.date < ? OR (m.date = ? AND m.id < ?))".to_string());
+                values.extend([Value::Integer(c.date), Value::Integer(c.date), Value::Integer(c.id)]);
+            }
+            let mut raw = None;
+            if !q.fts.is_empty() {
+                raw = self.newest_matches(&conn, &q.fts, &conditions, &values, batch)?;
+                conditions.insert(0, "messages_fts MATCH ?".to_string());
+                values.insert(0, Value::Text(q.fts.clone()));
+            }
+            let raw = match raw {
+                Some(rows) => rows,
+                None => {
+                    let mut sql = format!("SELECT {ROW} FROM messages m");
+                    if !q.fts.is_empty() {
+                        sql.push_str(" JOIN messages_fts ON messages_fts.rowid = m.id");
+                    }
+                    sql.push_str(&format!(
+                        " WHERE {} ORDER BY m.date DESC, m.id DESC LIMIT ?",
+                        conditions.join(" AND ")
+                    ));
+                    values.push(Value::Integer(batch));
+                    let mut stmt = conn.prepare_cached(&sql)?;
+                    let rows = stmt
+                        .query_map(rusqlite::params_from_iter(values), row)?
+                        .collect::<rusqlite::Result<_>>()?;
+                    rows
+                }
+            };
+            let raw_exhausted = raw.len() < batch as usize;
+            for r in raw {
+                at = Some(Cursor { date: r.date, id: r.id });
+                let Some(message_id) =
+                    ids_stmt.query_row([r.id], |x| x.get::<_, Option<String>>(0)).optional()?
+                else {
+                    continue;
+                };
+                if let Some(mid) = message_id {
+                    if seen.contains(&(r.account_id, mid.clone())) {
+                        continue;
+                    }
+                    if let (Some(c), Some(stmt)) = (before, shown_stmt.as_mut()) {
+                        let mut p = vec![
+                            Value::Integer(r.account_id),
+                            Value::Text(mid.clone()),
+                            Value::Integer(c.date),
+                            Value::Integer(c.date),
+                            Value::Integer(c.id),
+                        ];
+                        p.extend(base_values.iter().cloned());
+                        if !q.fts.is_empty() {
+                            p.push(Value::Text(q.fts.clone()));
+                        }
+                        if stmt.query_row(rusqlite::params_from_iter(p), |x| x.get::<_, bool>(0))? {
+                            seen.insert((r.account_id, mid));
+                            continue;
+                        }
+                    }
+                    if kept.len() == want {
+                        has_more = true;
+                        break;
+                    }
+                    seen.insert((r.account_id, mid));
+                } else if kept.len() == want {
+                    has_more = true;
+                    break;
+                }
+                kept.push(r);
+            }
+            if has_more || raw_exhausted {
+                break;
+            }
+        }
         // Messages whose marks or notes hold the words, among what the words found in the mail itself.
         if !noted.is_empty() {
-            let found: HashSet<i64> = rows.iter().map(|r| r.id).collect();
-            rows.extend(noted.into_iter().filter(|r| !found.contains(&r.id)));
-            rows.sort_by_key(|a| std::cmp::Reverse((a.date, a.id)));
-            rows.truncate(limit as usize);
+            let found_ids: HashSet<i64> = kept.iter().map(|r| r.id).collect();
+            for r in noted {
+                if found_ids.contains(&r.id) {
+                    continue;
+                }
+                let Some(message_id) =
+                    ids_stmt.query_row([r.id], |x| x.get::<_, Option<String>>(0)).optional()?
+                else {
+                    continue;
+                };
+                if message_id.is_none_or(|m| seen.insert((r.account_id, m))) {
+                    kept.push(r);
+                }
+            }
+            kept.sort_by_key(|a| std::cmp::Reverse((a.date, a.id)));
+            if kept.len() > want {
+                has_more = true;
+                kept.truncate(want);
+            }
         }
         // Words are only found in bodies that are here; mail older than the download window has headers alone.
         let words = !q.fts.is_empty() || !q.fts_not.is_empty();
         let partial = words
             && conn.query_row(
-                "SELECT EXISTS (SELECT 1 FROM messages WHERE body_state != 'full')",
+                if q.has_folder {
+                    "SELECT EXISTS (SELECT 1 FROM messages WHERE body_state != 'full')"
+                } else {
+                    "SELECT EXISTS (SELECT 1 FROM messages m WHERE m.body_state != 'full'
+                                    AND m.folder_id NOT IN (SELECT id FROM folders WHERE role IN ('trash', 'junk', 'drafts')))"
+                },
                 [],
                 |r| r.get(0),
             )?;
-        // One message kept in several folders (Gmail's inbox and All Mail, a copy in Sent) is one result.
-        let mut ids = conn.prepare_cached("SELECT message_id FROM messages WHERE id = ?1")?;
-        let mut seen = HashSet::new();
-        let mut kept = Vec::with_capacity(rows.len());
-        for r in rows {
-            let Some(message_id) = ids.query_row([r.id], |x| x.get::<_, Option<String>>(0)).optional()?
-            else {
-                continue;
-            };
-            if message_id.is_none_or(|m| seen.insert((r.account_id, m))) {
-                kept.push(r);
-            }
-        }
         // The preview shows where the words are, not how the mail starts (package 17 E). The index keeps no text
         // (contentless), so the top results' bodies are read here; past them the usual preview stays.
         if !q.words.is_empty() {
@@ -779,7 +879,49 @@ impl Store {
                 }
             }
         }
-        Ok(SearchResult { rows: kept, partial })
+        Ok(SearchResult { rows: kept, partial, has_more })
+    }
+
+    /// Filters server-search message ids by the query's non-word conditions (`from:`, `before:`, `has:attachment`,
+    /// etc.) and deduplicates by `(account_id, message_id)`, newest first.
+    pub fn filter_search_ids(&self, input: &str, ids: &[i64]) -> Result<Vec<MessageRow>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let q = crate::query::parse(input, now());
+        let conn = self.reader();
+        let id_json = serde_json::to_string(ids)?;
+        let mut conditions = vec!["m.id IN (SELECT value FROM json_each(?))".to_string()];
+        let mut values: Vec<Value> = vec![Value::Text(id_json)];
+        if !q.has_folder {
+            conditions.push(
+                "m.folder_id NOT IN (SELECT id FROM folders WHERE role IN ('trash', 'junk', 'drafts'))"
+                    .to_string(),
+            );
+        }
+        if !q.fts_not.is_empty() {
+            conditions
+                .push("m.id NOT IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?)".to_string());
+            values.push(Value::Text(q.fts_not));
+        }
+        conditions.extend(q.conditions);
+        values.extend(q.params);
+        let sql = format!(
+            "SELECT {ROW}, m.message_id FROM messages m WHERE {} ORDER BY m.date DESC, m.id DESC",
+            conditions.join(" AND ")
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let rows: Vec<(MessageRow, Option<String>)> = stmt
+            .query_map(rusqlite::params_from_iter(values), |r| Ok((row(r)?, r.get(12)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut seen = HashSet::new();
+        let mut kept = Vec::with_capacity(rows.len());
+        for (r, mid) in rows {
+            if mid.is_none_or(|m| seen.insert((r.account_id, m))) {
+                kept.push(r);
+            }
+        }
+        Ok(kept)
     }
 
     /// How many messages a search finds in all, counting a message kept in several folders once (idea 107). Asked
@@ -793,6 +935,12 @@ impl Store {
         let mut values: Vec<Value> = Vec::new();
         let mut sql =
             "SELECT COUNT(DISTINCT COALESCE(m.message_id, '#' || m.id)) FROM messages m".to_string();
+        if !q.has_folder {
+            conditions.push(
+                "m.folder_id NOT IN (SELECT id FROM folders WHERE role IN ('trash', 'junk', 'drafts'))"
+                    .to_string(),
+            );
+        }
         if !q.fts.is_empty() {
             sql.push_str(" JOIN messages_fts ON messages_fts.rowid = m.id");
             conditions.push("messages_fts MATCH ?".to_string());

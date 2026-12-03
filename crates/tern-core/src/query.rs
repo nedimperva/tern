@@ -22,6 +22,9 @@ pub struct Query {
     /// Conditions ANDed together, each with `?` placeholders filled from `params` in order.
     pub conditions: Vec<String>,
     pub params: Vec<Value>,
+    /// True when the query explicitly names a folder (`in:` or `label:`, not negated), so Trash/Spam/Drafts are
+    /// not excluded automatically.
+    pub has_folder: bool,
 }
 
 impl Query {
@@ -282,7 +285,11 @@ fn parse_in(input: &str, now: i64, midnight: fn(i64) -> i64) -> Query {
             let value = unquote(value);
             let mut params = Vec::new();
             if !value.is_empty() {
-                if let Some(sql) = filter(&key.to_ascii_lowercase(), &value, now, midnight, &mut params) {
+                let lower_key = key.to_ascii_lowercase();
+                if let Some(sql) = filter(&lower_key, &value, now, midnight, &mut params) {
+                    if !negated && matches!(lower_key.as_str(), "in" | "label") {
+                        query.has_folder = true;
+                    }
                     query.conditions.push(if negated { format!("NOT {sql}") } else { sql });
                     query.params.extend(params);
                     or_next = false;

@@ -18,6 +18,7 @@ import {
   act,
   blockSender,
   folderName,
+  inTrash,
   isMine,
   markAllRead,
   moveToSplit,
@@ -39,7 +40,7 @@ import {
 import { moveMessage, open, toggleMessage, unmute, viewFiles } from "./conversation";
 import { newMessage, reply, respond } from "./composing";
 import { escape, extend, go, isSaved, load, move, nextSplit, runSearch, toggleSaved, toggleSelected } from "./list";
-import { keyOf, withGroups } from "./rows";
+import { rowKey, withGroups } from "./rows";
 import { startTask, suggestTask, todoistOn } from "./tasks";
 import { exportable, exportList, exportName, importMbox, saveEml } from "./files";
 import {
@@ -102,15 +103,15 @@ export const bindings = (): Binding[] => [
   { keys: "E", name: "Not done (back to Inbox)", run: () => act("inbox") },
   { keys: "!", name: "Mark as spam", run: () => act("junk") },
   { keys: "m", name: "Mute", run: mute },
-  { keys: "#", name: "Move to Trash", run: () => act("trash") },
-  { keys: "Delete", name: "Move to Trash", run: () => act("trash"), hidden: true },
+  { keys: "#", name: !searching() && inTrash() ? "Delete permanently" : "Move to Trash", run: () => act("trash") },
+  { keys: "Delete", name: !searching() && inTrash() ? "Delete permanently" : "Move to Trash", run: () => act("trash"), hidden: true },
   { keys: "s", name: "Star or unstar", run: toggleStar },
   { keys: "u", name: "Mark read or unread", run: toggleRead },
   { keys: "U", name: "Mark all read here", context: "list", run: () => void markAllRead() },
   { keys: "x", name: "Select conversation", context: "list", run: () => toggleSelected() },
   { keys: "J", name: "Select and move down", context: "list", run: () => extend(1), repeat: true },
   { keys: "K", name: "Select and move up", context: "list", run: () => extend(-1), repeat: true },
-  { keys: "Ctrl+a", name: "Select all", context: "list", run: () => setSelection(new Set(rows().map(keyOf))) },
+  { keys: "Ctrl+a", name: "Select all", context: "list", run: () => setSelection(new Set(rows().map(rowKey))) },
   { keys: "n", name: "Next message", context: "conversation", run: () => moveMessage(1), repeat: true },
   { keys: "p", name: "Previous message", context: "conversation", run: () => moveMessage(-1), repeat: true },
   { keys: "o", name: "Expand or collapse message", context: "conversation", run: () => toggleMessage(messageFocus()) },

@@ -272,7 +272,7 @@ pub async fn search_server(state: State<'_, AppState>, query: String) -> Reply<V
     for account in accounts {
         state.wake(account.id);
     }
-    state.store.message_rows(&ids).map_err(text)
+    state.store.filter_search_ids(&query, &ids).map_err(text)
 }
 
 #[tauri::command]

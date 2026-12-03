@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ThreadRow } from "../api";
-import { asRow, keepRows, keyOf, people, sameRow, withGroups } from "../app/rows";
+import { asRow, keepRows, keyOf, people, rowKey, sameRow, withGroups } from "../app/rows";
 
 const row = (over: Partial<ThreadRow> = {}): ThreadRow =>
   ({
@@ -64,6 +64,16 @@ describe("asRow", () => {
   it("shows a search hit as a one-message conversation", () => {
     const hit = asRow({ ...row(), seen: true, fromName: "" });
     expect(hit).toMatchObject({ count: 1, unread: 0, snoozedUntil: null, participants: ["ada@example.com"] });
+  });
+
+  it("gives search hits distinct message-level row keys even within one thread", () => {
+    const a = asRow({ ...row({ id: 10, threadId: "t1" }) }, true);
+    const b = asRow({ ...row({ id: 11, threadId: "t1" }) }, true);
+    expect(keyOf(a)).toBe(keyOf(b));
+    expect(rowKey(a)).not.toBe(rowKey(b));
+    const kept = keepRows([a, b], [{ ...a }, { ...b }]);
+    expect(kept[0]).toBe(a);
+    expect(kept[1]).toBe(b);
   });
 });
 

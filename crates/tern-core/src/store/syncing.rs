@@ -191,15 +191,29 @@ impl Store {
     }
 
     /// Stores snippets read from text parts: (uid, snippet). Rows that got their body meanwhile are left alone.
+    /// Non-empty snippets are also indexed in FTS so words visible in previews of older mail are searchable.
     pub fn set_snippets(&self, folder_id: i64, snippets: &[(u32, String)]) -> Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         for (uid, snippet) in snippets {
-            tx.execute(
-                "UPDATE messages SET snippet = ?3, body_state = 'snippet'
-                 WHERE folder_id = ?1 AND uid = ?2 AND body_state = 'none'",
-                params![folder_id, uid, snippet],
-            )?;
+            let updated: Option<(i64, String, String, String)> = tx
+                .query_row(
+                    "UPDATE messages SET snippet = ?3, body_state = 'snippet'
+                     WHERE folder_id = ?1 AND uid = ?2 AND body_state = 'none'
+                     RETURNING id, subject, from_name, from_addr",
+                    params![folder_id, uid, snippet],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .optional()?;
+            if let Some((id, subject, from_name, from_addr)) = updated {
+                if !snippet.is_empty() {
+                    tx.execute("DELETE FROM messages_fts WHERE rowid = ?1", [id])?;
+                    tx.execute(
+                        "INSERT INTO messages_fts (rowid, subject, from_name, from_addr, body) VALUES (?1, ?2, ?3, ?4, ?5)",
+                        params![id, subject, from_name, from_addr, snippet],
+                    )?;
+                }
+            }
         }
         tx.commit()?;
         Ok(())

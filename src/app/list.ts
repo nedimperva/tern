@@ -8,14 +8,16 @@ import { timeQuery } from "../perf";
 import { wingBeat } from "../sound";
 import { quietNow, setSetting, settings } from "../settings";
 import { ROLE_NAMES } from "../components/Rail";
-import { asRow, keepRows, keyOf, people } from "./rows";
+import { asRow, keepRows, keyOf, people, rowKey } from "./rows";
 import { close, open } from "./conversation";
+import { showToast } from "./toast";
 import {
   current,
   docked,
   focus,
   folders,
   home,
+  listed,
   listKey,
   messages,
   newPeople,
@@ -87,7 +89,7 @@ export async function searchServer() {
   if (!q || serverFound().state === "busy") return;
   setServerFound({ query: q, state: "busy", rows: [] });
   try {
-    const rows = (await api.searchServer(q)).map((m) => ({ ...asRow(m), fromServer: true }));
+    const rows = (await api.searchServer(q)).map((m) => ({ ...asRow(m, true), fromServer: true }));
     if (query().trim() !== q) return;
     setServerFound({ query: q, state: "done", rows });
     await load();
@@ -100,36 +102,45 @@ export async function searchServer() {
 export async function load() {
   const ticket = ++generation;
   const key = listKey();
+  const sameList = listed() === key;
   const q = query().trim();
-  // A reload keeps as many search results as were scrolled into, as the list does.
-  const want = Math.max(SEARCH_PAGE, rows().filter((r) => !r.fromServer).length);
-  const found = q ? await api.search(q, null, want) : null;
-  // New people is read whole (it is short) and shown a row per person.
-  const screening = !found && role() === "new_people";
-  const read = found
-    ? found.rows.map(asRow)
-    : await timeQuery(() => api.listThreads(target(), null, screening ? 1000 : Math.max(PAGE, rows().length)));
+  // Only keep the scrolled length when reloading the same list/search; a new search starts fresh at one page.
+  const want = sameList ? Math.max(SEARCH_PAGE, rows().filter((r) => !r.fromServer).length) : SEARCH_PAGE;
+  let found: { rows: import("../api").MessageRow[]; partial: boolean; hasMore: boolean } | null = null;
+  let read: ThreadRow[];
+  const screening = !q && role() === "new_people";
+  try {
+    found = q ? await api.search(q, null, want) : null;
+    read = found
+      ? found.rows.map((m) => asRow(m, true))
+      : await timeQuery(() =>
+          api.listThreads(target(), null, screening ? 1000 : sameList ? Math.max(PAGE, rows().length) : PAGE),
+        );
+  } catch (e) {
+    if (ticket === generation) showToast(String(e), []);
+    return;
+  }
   if (ticket !== generation) return;
   // What the server found for this search stays under the local results, until its text is here and they are
   // found locally too.
-  const local = new Set(read.map(keyOf));
+  const localIds = new Set(read.map((r) => r.id));
   // Only under the last page of local results: until then the list still grows.
-  const more = !!found && read.length >= want;
-  const fromServer = found && !more && serverFound().query === q ? serverFound().rows.filter((r) => !local.has(keyOf(r))) : [];
+  const more = !!found && found.hasMore;
+  const fromServer = found && !more && serverFound().query === q ? serverFound().rows.filter((r) => !localIds.has(r.id)) : [];
   const page = screening ? people(read) : [...read, ...fromServer];
   setPartial(found?.partial ?? false);
   exhausted = found ? !more : screening || page.length < PAGE;
   if (found && !more) setSearchTotal(read.length);
   else if (found) void api.searchCount(q).then((n) => ticket === generation && setSearchTotal(Math.max(n, read.length)), () => {});
   else setSearchTotal(null);
-  // Focus stays on the same conversation if it is still there, else on the same place in the list.
-  const focusedKey = current() && keyOf(current()!);
+  // Focus stays on the same row if it is still there, else on the same place in the list.
+  const focusedKey = current() && rowKey(current()!);
   batch(() => {
     setRows(keepRows(rows(), page));
     setListed(key);
-    const at = focusedKey ? page.findIndex((r) => keyOf(r) === focusedKey) : -1;
+    const at = focusedKey ? page.findIndex((r) => rowKey(r) === focusedKey) : -1;
     setFocus(at >= 0 ? at : Math.min(focus(), Math.max(0, page.length - 1)));
-    const keys = new Set(page.map(keyOf));
+    const keys = new Set(page.map(rowKey));
     setSelection(new Set([...selection()].filter((k) => keys.has(k))));
   });
 }
@@ -140,25 +151,32 @@ export async function loadMore() {
   exhausted = true;
   const ticket = generation;
   const q = query().trim();
-  if (searching() && q) {
-    // The next page of a search starts after the oldest result shown (idea 107).
-    const found = await api.search(q, { date: last.date, id: last.id }, SEARCH_PAGE);
-    if (ticket !== generation) return;
-    const shown = new Set(rows().map(keyOf));
-    const page = found.rows.map(asRow).filter((r) => !shown.has(keyOf(r)));
-    exhausted = found.rows.length < SEARCH_PAGE;
-    setRows([...rows(), ...page]);
-    // The last page is in: what the server found goes under it.
-    if (exhausted && serverFound().query === q) {
-      const local = new Set(rows().map(keyOf));
-      setRows([...rows(), ...serverFound().rows.filter((r) => !local.has(keyOf(r)))]);
+  try {
+    if (searching() && q) {
+      // The next page of a search starts after the oldest result shown (idea 107).
+      const found = await api.search(q, { date: last.date, id: last.id }, SEARCH_PAGE);
+      if (ticket !== generation) return;
+      const shown = new Set(rows().map(rowKey));
+      const page = found.rows.map((m) => asRow(m, true)).filter((r) => !shown.has(rowKey(r)));
+      exhausted = !found.hasMore;
+      setRows([...rows(), ...page]);
+      // The last page is in: what the server found goes under it.
+      if (exhausted && serverFound().query === q) {
+        const localIds = new Set(rows().map((r) => r.id));
+        setRows([...rows(), ...serverFound().rows.filter((r) => !localIds.has(r.id))]);
+      }
+      return;
     }
-    return;
+    const page = await api.listThreads(target(), { date: last.date, id: last.id }, PAGE);
+    if (ticket !== generation) return;
+    exhausted = page.length < PAGE;
+    setRows([...rows(), ...page]);
+  } catch (e) {
+    if (ticket === generation) {
+      exhausted = false;
+      showToast(String(e), []);
+    }
   }
-  const page = await api.listThreads(target(), { date: last.date, id: last.id }, PAGE);
-  if (ticket !== generation) return;
-  exhausted = page.length < PAGE;
-  setRows([...rows(), ...page]);
 }
 
 /** Everything the window shows, read again. Sync never changes signatures, so its changes leave them out. */
@@ -307,12 +325,32 @@ export const nextSplit = (by: number) => {
 
 /** The list's own effects; App runs this once. */
 export function watchList() {
+  let searchTimer: number | undefined;
+  let lastTarget = JSON.stringify(target());
   createEffect(
     on(
       [target, query],
-      () => {
+      ([t, q]) => {
+        window.clearTimeout(searchTimer);
+        searchTimer = undefined;
+        const targetKey = JSON.stringify(t);
+        const targetChanged = targetKey !== lastTarget;
+        lastTarget = targetKey;
+        const trimmed = q.trim();
+        if (serverFound().query && serverFound().query !== trimmed) {
+          setServerFound({ query: "", state: "done", rows: [] });
+        }
         batch(() => (setFocus(0), setSelection(new Set<string>()), setOpenRow(null)));
-        void load();
+        // Debounce typing in the search box so rapid keystrokes don't hammer SQLite; clearing search or
+        // switching folders still loads immediately.
+        if (!targetChanged && trimmed) {
+          searchTimer = window.setTimeout(() => {
+            searchTimer = undefined;
+            void load();
+          }, 120);
+        } else {
+          void load();
+        }
       },
       { defer: true },
     ),
@@ -343,8 +381,9 @@ export function move(by: number) {
 export function toggleSelected(row = current()) {
   if (!row) return;
   const next = new Set(selection());
-  if (next.has(keyOf(row))) next.delete(keyOf(row));
-  else next.add(keyOf(row));
+  const k = rowKey(row);
+  if (next.has(k)) next.delete(k);
+  else next.add(k);
   setSelection(next);
 }
 
@@ -352,10 +391,10 @@ export function toggleSelected(row = current()) {
 export function extend(by: number) {
   const from = current();
   if (!from) return;
-  const next = new Set(selection()).add(keyOf(from));
+  const next = new Set(selection()).add(rowKey(from));
   const to = rows()[focus() + by];
   if (to) {
-    next.add(keyOf(to));
+    next.add(rowKey(to));
     setFocus(focus() + by);
   }
   setSelection(next);

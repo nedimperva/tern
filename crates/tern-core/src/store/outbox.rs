@@ -14,7 +14,9 @@ impl Store {
             id: i64,
             folder_id: i64,
             folder: String,
+            role: String,
             uid: Option<u32>,
+            message_id: Option<String>,
             seen: bool,
             flagged: bool,
             validity: Option<u32>,
@@ -24,10 +26,12 @@ impl Store {
         let tx = conn.transaction()?;
         let mut groups: BTreeMap<(i64, i64), Vec<Hit>> = BTreeMap::new();
         let mut drafts = Vec::new();
+        let mut orphan_drafts = Vec::new();
         for id in ids {
             let hit = tx
                 .query_row(
-                    "SELECT m.id, m.account_id, m.folder_id, f.name, m.uid, m.seen, m.flagged, f.uid_validity,
+                    "SELECT m.id, m.account_id, m.folder_id, f.name, f.role, m.uid, m.message_id,
+                            m.seen, m.flagged, f.uid_validity,
                             CASE WHEN f.role = 'drafts' THEN
                                 (SELECT d.id FROM drafts d WHERE d.account_id = m.account_id
                                  AND d.message_id = m.message_id AND d.discarded_at IS NULL AND d.sent_at IS NULL)
@@ -41,12 +45,14 @@ impl Store {
                                 id: r.get(0)?,
                                 folder_id: r.get(2)?,
                                 folder: r.get(3)?,
-                                uid: r.get(4)?,
-                                seen: r.get(5)?,
-                                flagged: r.get(6)?,
-                                validity: r.get(7)?,
+                                role: r.get(4)?,
+                                uid: r.get(5)?,
+                                message_id: r.get(6)?,
+                                seen: r.get(7)?,
+                                flagged: r.get(8)?,
+                                validity: r.get(9)?,
                             },
-                            r.get::<_, Option<i64>>(8)?,
+                            r.get::<_, Option<i64>>(10)?,
                         ))
                     },
                 )
@@ -58,9 +64,26 @@ impl Store {
                     }
                 }
                 Some((account_id, hit, None)) => {
-                    groups.entry((account_id, hit.folder_id)).or_default().push(hit)
+                    // An orphaned local draft mirror with no server UID and no `drafts` row cannot be moved on
+                    // the server unless a queued move is still placing it in Drafts.
+                    if matches!(action, Action::Trash) && hit.role == "drafts" && hit.uid.is_none() {
+                        orphan_drafts.push((account_id, hit));
+                    } else {
+                        groups.entry((account_id, hit.folder_id)).or_default().push(hit);
+                    }
                 }
                 None => {}
+            }
+        }
+        for (account_id, hit) in orphan_drafts {
+            let pending_move = queued(&tx, account_id)?.iter().any(|op| match op {
+                OutboxOp::Move { revert, .. } => revert.iter().any(|(mid, _, _)| *mid == hit.id),
+                _ => false,
+            });
+            if pending_move {
+                groups.entry((account_id, hit.folder_id)).or_default().push(hit);
+            } else {
+                tx.execute("DELETE FROM messages WHERE id = ?1", [hit.id])?;
             }
         }
         for draft in &drafts {
@@ -70,14 +93,23 @@ impl Store {
 
         let mut token = Vec::new();
         let mut accounts = BTreeSet::new();
-        for ((account_id, folder_id), hits) in groups {
+        // On Gmail, moving one copy of a message to Trash or Spam moves it out of every folder on the server:
+        // track which (account_id, message_id) pairs are already covered so we never queue duplicate moves.
+        let mut gmail_moved: HashSet<(i64, String)> = HashSet::new();
+        for ((account_id, folder_id), mut hits) in groups {
             let folder = hits[0].folder.clone();
-            let uids: Vec<u32> = hits.iter().filter_map(|h| h.uid).collect();
-            // Moved here by work still queued: their uid here is not known yet.
-            let waiting: Vec<i64> = hits.iter().filter(|h| h.uid.is_none()).map(|h| h.id).collect();
             let validity = hits[0].validity;
+            let gmail: bool = tx.query_row(
+                "SELECT imap_host = 'imap.gmail.com' FROM accounts WHERE id = ?1",
+                [account_id],
+                |r| r.get(0),
+            )?;
+            let mut undoable = true;
+            let mut op_delay = delay;
             let op = match action {
                 Action::MarkRead | Action::MarkUnread | Action::Star | Action::Unstar => {
+                    let uids: Vec<u32> = hits.iter().filter_map(|h| h.uid).collect();
+                    let waiting: Vec<i64> = hits.iter().filter(|h| h.uid.is_none()).map(|h| h.id).collect();
                     let (column, flag, add) = match action {
                         Action::MarkRead => ("seen", "\\Seen", true),
                         Action::MarkUnread => ("seen", "\\Seen", false),
@@ -134,25 +166,100 @@ impl Store {
                     // A folder of another account: these messages stay where they are.
                     let Some((dest_id, dest)) = dest else { continue };
                     if dest_id == folder_id {
-                        continue;
-                    }
-                    for h in &hits {
-                        tx.execute(
-                            "UPDATE messages SET folder_id = ?1, uid = NULL WHERE id = ?2",
-                            params![dest_id, h.id],
-                        )?;
-                    }
-                    OutboxOp::Move {
-                        folder,
-                        dest,
-                        uids,
-                        revert: hits.iter().map(|h| (h.id, h.folder_id, h.uid)).collect(),
-                        validity,
-                        waiting,
+                        if matches!(action, Action::Trash) {
+                            // Already in Trash: delete permanently here and expunge on the server.
+                            let uids: Vec<u32> = hits.iter().filter_map(|h| h.uid).collect();
+                            let waiting: Vec<i64> =
+                                hits.iter().filter(|h| h.uid.is_none()).map(|h| h.id).collect();
+                            let mut message_ids: Vec<String> = Vec::new();
+                            for h in &hits {
+                                if let Some(mid) = &h.message_id {
+                                    if !mid.is_empty() && !message_ids.contains(mid) {
+                                        message_ids.push(mid.clone());
+                                    }
+                                }
+                                tx.execute("DELETE FROM messages WHERE id = ?1", [h.id])?;
+                            }
+                            if uids.is_empty() && message_ids.is_empty() {
+                                continue;
+                            }
+                            undoable = false;
+                            // Wait for the undo window only if an earlier move into Trash has not gone out yet.
+                            if waiting.is_empty() {
+                                op_delay = 0;
+                            }
+                            OutboxOp::Delete { folder, uids, validity, waiting, message_ids }
+                        } else {
+                            continue;
+                        }
+                    } else {
+                        let gmail_global = gmail && matches!(action, Action::Trash | Action::Junk);
+                        if gmail_global {
+                            hits.retain(|h| match &h.message_id {
+                                Some(mid) if !mid.is_empty() => gmail_moved.insert((account_id, mid.clone())),
+                                _ => true,
+                            });
+                            if hits.is_empty() {
+                                continue;
+                            }
+                        }
+                        let uids: Vec<u32> = hits.iter().filter_map(|h| h.uid).collect();
+                        // Moved here by work still queued: their uid here is not known yet.
+                        let waiting: Vec<i64> =
+                            hits.iter().filter(|h| h.uid.is_none()).map(|h| h.id).collect();
+                        let mut revert: Vec<(i64, i64, Option<u32>)> =
+                            hits.iter().map(|h| (h.id, h.folder_id, h.uid)).collect();
+                        for h in &hits {
+                            tx.execute(
+                                "UPDATE messages SET folder_id = ?1, uid = NULL WHERE id = ?2",
+                                params![dest_id, h.id],
+                            )?;
+                        }
+                        if gmail_global {
+                            // Gmail's Trash/Spam move removes the message from every other folder too (All Mail,
+                            // Inbox, Sent): move those local copies now so they vanish at once, and keep them in
+                            // `revert` so Undo puts every copy back.
+                            let mut siblings = tx.prepare_cached(
+                                "SELECT id, folder_id, uid FROM messages
+                                 WHERE account_id = ?1 AND message_id = ?2 AND folder_id NOT IN (?3, ?4)",
+                            )?;
+                            let mut companions: Vec<(i64, i64, Option<u32>)> = Vec::new();
+                            for h in &hits {
+                                let Some(mid) = h.message_id.as_deref().filter(|m| !m.is_empty()) else {
+                                    continue;
+                                };
+                                for row in
+                                    siblings.query_map(params![account_id, mid, folder_id, dest_id], |r| {
+                                        Ok((
+                                            r.get::<_, i64>(0)?,
+                                            r.get::<_, i64>(1)?,
+                                            r.get::<_, Option<u32>>(2)?,
+                                        ))
+                                    })?
+                                {
+                                    let c = row?;
+                                    if !companions.iter().any(|x| x.0 == c.0) {
+                                        companions.push(c);
+                                    }
+                                }
+                            }
+                            drop(siblings);
+                            for &(cid, _, _) in &companions {
+                                tx.execute(
+                                    "UPDATE messages SET folder_id = ?1, uid = NULL WHERE id = ?2",
+                                    params![dest_id, cid],
+                                )?;
+                            }
+                            revert.extend(companions);
+                        }
+                        OutboxOp::Move { folder, dest, uids, revert, validity, waiting }
                     }
                 }
             };
-            token.push(enqueue(&tx, account_id, &op, delay)?);
+            let op_id = enqueue(&tx, account_id, &op, op_delay)?;
+            if undoable {
+                token.push(op_id);
+            }
             accounts.insert(account_id);
         }
         tx.commit()?;
@@ -463,17 +570,36 @@ impl Store {
     pub fn moved(&self, account_id: i64, dest: &str, placed: &[(i64, u32)]) -> Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
+        // Collect message ids currently waited on by later queued work, so sibling cleanup never drops one.
+        let mut waited: HashSet<i64> = HashSet::new();
+        let outbox_rows: Vec<(i64, String)> = if !placed.is_empty() {
+            tx.prepare("SELECT id, payload FROM outbox WHERE account_id = ?1 AND claimed != 2 ORDER BY id")?
+                .query_map([account_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?
+        } else {
+            Vec::new()
+        };
+        for (_, payload) in &outbox_rows {
+            if let Ok(
+                OutboxOp::Flags { waiting, .. }
+                | OutboxOp::Move { waiting, .. }
+                | OutboxOp::Delete { waiting, .. },
+            ) = serde_json::from_str::<OutboxOp>(payload)
+            {
+                waited.extend(waiting);
+            }
+        }
         for &(id, uid) in placed {
             // Only a row still waiting for its uid in `dest`; one moved on again since is left to the later work.
-            let folder: Option<i64> = tx
+            let found: Option<(i64, Option<String>)> = tx
                 .query_row(
-                    "SELECT m.folder_id FROM messages m JOIN folders f ON f.id = m.folder_id
+                    "SELECT m.folder_id, m.message_id FROM messages m JOIN folders f ON f.id = m.folder_id
                      WHERE m.id = ?1 AND m.uid IS NULL AND f.account_id = ?2 AND f.name = ?3",
                     params![id, account_id, dest],
-                    |r| r.get(0),
+                    |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()?;
-            let Some(folder) = folder else { continue };
+            let Some((folder, mid)) = found else { continue };
             // A row for the same uid may already be here (a message without Message-ID that sync could not
             // match): it is this message, so the moved row takes its place.
             tx.execute(
@@ -481,17 +607,29 @@ impl Store {
                 params![folder, uid, id],
             )?;
             tx.execute("UPDATE messages SET uid = ?2 WHERE id = ?1", params![id, uid])?;
+            // Clean up companion `uid IS NULL` copies moved alongside this one (e.g. Gmail Trash/Spam).
+            if let Some(mid) = mid.filter(|m| !m.is_empty()) {
+                let siblings: Vec<i64> = tx
+                    .prepare_cached(
+                        "SELECT id FROM messages
+                         WHERE folder_id = ?1 AND uid IS NULL AND message_id = ?2 AND id != ?3",
+                    )?
+                    .query_map(params![folder, mid, id], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                for sid in siblings {
+                    if !waited.contains(&sid) {
+                        tx.execute("DELETE FROM messages WHERE id = ?1", [sid])?;
+                    }
+                }
+            }
         }
         if !placed.is_empty() {
-            let rows: Vec<(i64, String)> = tx
-                .prepare("SELECT id, payload FROM outbox WHERE account_id = ?1 AND claimed != 2 ORDER BY id")?
-                .query_map([account_id], |r| Ok((r.get(0)?, r.get(1)?)))?
-                .collect::<rusqlite::Result<_>>()?;
-            for (row, payload) in rows {
+            for (row, payload) in outbox_rows {
                 let mut op: OutboxOp = serde_json::from_str(&payload)?;
                 let changed = match &mut op {
                     OutboxOp::Flags { folder, uids, waiting, .. }
                     | OutboxOp::Move { folder, uids, waiting, .. }
+                    | OutboxOp::Delete { folder, uids, waiting, .. }
                         if folder == dest =>
                     {
                         let before = waiting.len();
@@ -633,16 +771,34 @@ impl Store {
     /// not undo on screen what the person just did.
     pub fn pending_uids(&self, account_id: i64, folder: &str) -> Result<HashSet<u32>> {
         let conn = self.conn();
+        let folder_id: Option<i64> = conn
+            .prepare_cached("SELECT id FROM folders WHERE account_id = ?1 AND name = ?2")?
+            .query_row(params![account_id, folder], |r| r.get(0))
+            .optional()?;
         let mut stmt = conn.prepare_cached("SELECT payload FROM outbox WHERE account_id = ?1")?;
         let payloads =
             stmt.query_map([account_id], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
         let mut uids = HashSet::new();
         for payload in payloads {
             match serde_json::from_str::<OutboxOp>(&payload)? {
-                OutboxOp::Flags { folder: f, uids: u, .. } | OutboxOp::Move { folder: f, uids: u, .. }
+                OutboxOp::Flags { folder: f, uids: u, .. } | OutboxOp::Delete { folder: f, uids: u, .. }
                     if f == folder =>
                 {
                     uids.extend(u)
+                }
+                OutboxOp::Move { folder: f, uids: u, revert, .. } => {
+                    if f == folder {
+                        uids.extend(u);
+                    }
+                    // Include companion copies moved out of other folders (e.g. Gmail All Mail / Sent) so a
+                    // folder sync during the undo window does not fetch them back.
+                    if let Some(fid) = folder_id {
+                        for (_, orig_folder, orig_uid) in revert {
+                            if orig_folder == fid {
+                                uids.extend(orig_uid);
+                            }
+                        }
+                    }
                 }
                 _ => {}
             }

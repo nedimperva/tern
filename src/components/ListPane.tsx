@@ -2,7 +2,8 @@ import { createEffect, createMemo, createSignal, For, type JSX, Show } from "sol
 import { go, isSaved, loadMore, searchServer, searchTotal, serverFound, splitIndex, SPLITS, tabUnread, title, toggleSaved, toggleSelected } from "../app/list";
 import { open } from "../app/conversation";
 import { act } from "../app/actions";
-import { keyOf } from "../app/rows";
+import { keyOf, rowKey } from "../app/rows";
+import { dropSearchChip, setSearchWords, splitSearch, toggleSearchFilter } from "../searchTokens";
 import {
   accounts,
   docked,
@@ -143,22 +144,12 @@ export function ListPane(props: {
   // Day headings in the full-width list where rows run newest first by date; not in the narrow column beside a
   // conversation, search results, Snoozed (sorted by when they come back) or New people (a row per person).
   const dated = () => !props.split && !searching() && !["snoozed", "new_people", "later"].includes(role());
-  const tokens = () => query().match(/"[^"]*"|\S+/g) ?? [];
-  const isFilter = (t: string) => /^-?[a-z_]+:\S/i.test(t);
-  const typedLast = () => /\S$/.test(query());
-  const chips = () => {
-    const all = tokens();
-    return all.filter((t, i) => isFilter(t) && (i < all.length - 1 || !typedLast()));
-  };
-  const words = () => {
-    const all = tokens();
-    const kept = all.filter((t, i) => !(isFilter(t) && (i < all.length - 1 || !typedLast())));
-    return kept.join(" ") + (query().endsWith(" ") && kept.length ? " " : "");
-  };
-  const setWords = (text: string) => setQuery([...chips(), text].filter(Boolean).join(" "));
+  const parsed = createMemo(() => splitSearch(query()));
+  const chips = () => parsed().chips;
+  const words = () => parsed().words;
+  const setWords = (text: string) => setQuery(setSearchWords(query(), text));
   const dropChip = (chip: string) => {
-    const left = chips().filter((c) => c !== chip);
-    setQuery([...left, words().trim()].filter(Boolean).join(" ") + (words().trim() ? "" : left.length ? " " : ""));
+    setQuery(dropSearchChip(query(), chip));
     searchBox.input?.focus();
   };
   /** Filters a tap adds, each a filter the search already understands. */
@@ -171,9 +162,7 @@ export function ListPane(props: {
     ["Sent", "in:sent"],
   ];
   const toggleQuick = (token: string) => {
-    const on = chips().includes(token);
-    const left = on ? chips().filter((c) => c !== token) : [...chips(), token];
-    setQuery(`${[...left, words().trim()].filter(Boolean).join(" ")}${words().trim() ? "" : " "}`);
+    setQuery(toggleSearchFilter(query(), token));
     searchBox.input?.focus();
   };
 
@@ -397,7 +386,7 @@ export function ListPane(props: {
             <ConversationRow
               row={row}
               focused={index() === focus()}
-              selected={selection().has(keyOf(row))}
+              selected={selection().has(rowKey(row))}
               narrow={props.split}
               needsYou={props.needsYou.has(keyOf(row))}
               hits={props.hits}

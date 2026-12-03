@@ -6,6 +6,10 @@ import type { MessageRow, ThreadRow } from "../api";
 /** A conversation's identity across reloads: its newest message, and so the row's id, changes as mail arrives. */
 export const keyOf = (r: MessageRow) => `${r.accountId}:${r.threadId}`;
 
+/** A list row's unique identity: search results can hold several messages from one conversation, so each hit is
+ * keyed by its message id; conversation lists keep keying by conversation. */
+export const rowKey = (r: MessageRow & { searchHit?: boolean }) => (r.searchHit ? `m:${r.id}` : keyOf(r));
+
 /** New people decides about people, not conversations: a row per sender, their newest conversation first and the
  * rest in `group`, so a choice reaches all they sent. */
 export function people(rows: ThreadRow[]): ThreadRow[] {
@@ -24,11 +28,11 @@ export const withGroups = (rows: ThreadRow[]) => rows.flatMap((r) => [r, ...(r.g
 
 /** `next`, with each row that did not change kept as the very object it was, so the list's <For> keeps its
  * element instead of making it again: during a backfill the list reloads many times a second. */
-export function keepRows<T extends MessageRow>(old: T[], next: T[]): T[] {
+export function keepRows<T extends MessageRow & { searchHit?: boolean }>(old: T[], next: T[]): T[] {
   if (!old.length) return next;
-  const before = new Map(old.map((r) => [keyOf(r), r]));
+  const before = new Map(old.map((r) => [rowKey(r), r]));
   return next.map((r) => {
-    const was = before.get(keyOf(r));
+    const was = before.get(rowKey(r));
     return was && sameRow(was, r) ? was : r;
   });
 }
@@ -43,11 +47,12 @@ export function sameRow(a: object, b: object): boolean {
   });
 }
 
-/** A search hit shown like a conversation row. */
-export const asRow = (m: MessageRow): ThreadRow => ({
+/** A search hit shown like a conversation row. `searchHit` gives it message-level identity in the results list. */
+export const asRow = (m: MessageRow, searchHit = false): ThreadRow => ({
   ...m,
   snoozedUntil: null,
   count: 1,
   unread: m.seen ? 0 : 1,
   participants: [m.fromName || m.fromAddr],
+  ...(searchHit ? { searchHit: true } : {}),
 });

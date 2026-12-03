@@ -1,6 +1,6 @@
 import { For, Show } from "solid-js";
-import { act, moveToSplit, screen, startLabel, targets, toggleRead } from "../app/actions";
-import { role, setSelection, setSnoozing } from "../app/state";
+import { act, inTrash, moveToSplit, screen, startLabel, targets, toggleRead } from "../app/actions";
+import { role, searching, setSelection, setSnoozing } from "../app/state";
 import { settings } from "../settings";
 import { participants } from "./ConversationRow";
 import { Icon } from "./Icon";
@@ -30,7 +30,7 @@ export function SelectionBar() {
           ...(settings.splitInbox && ["important", "bulk"].includes(role())
             ? [{ name: role() === "bulk" ? "Move sender to Important" : "Move sender to Other", run: () => void moveToSplit(role() !== "bulk") }]
             : []),
-          { name: "Trash", key: "#", run: () => void act("trash") },
+          { name: !searching() && inTrash() ? "Delete permanently" : "Trash", key: "#", run: () => void act("trash") },
         ];
 
   return (

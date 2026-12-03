@@ -7,6 +7,30 @@ every release needs one here before it is tagged.
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-12-03
+
+Reliable deletion from Trash, Gmail and Search, and a calmer, more accurate search.
+
+### Fixed
+
+- Deleting mail already in Trash now deletes it permanently (marks `\Deleted` and expunges on the server) instead of
+  silently reappearing on the next sync.
+- Deleting mail from Search no longer brings it right back: Search now leaves out Trash, Spam and Drafts unless you
+  ask for a folder (`in:` or `label:`), and bulk actions from Search batch by folder instead of queueing one IMAP move
+  per row.
+- Trashing or marking spam on Gmail now moves all local folder copies together (Inbox, All Mail, Sent Mail) with full
+  undo support, avoids duplicate moves, and chunks large outbox moves/expunges to prevent Gmail `NO System Error`
+  failures.
+- Orphaned local drafts with no server UID can now be deleted without getting stuck as permanent outbox failures.
+- Search pagination now fills pages past duplicate folder copies, skips cross-page duplicates, and keeps `hasMore` and
+  the total count accurate.
+- Multiple search hits from the same conversation now have distinct row identities (fixing selection, focus and
+  scrolling collisions), and newly fetched snippets of older mail are indexed into local search.
+- Search box filter chips keep quoted values with spaces intact (`subject:"weekly sync"`), ignore non-filter tokens
+  such as URLs, survive backspacing the last word, and debounce typing with error handling.
+- "Search the server too" now applies query filters (such as `from:` and date bounds) and keeps going if one folder
+  fails.
+
 ## [2.6.0] - 2026-11-27
 
 One head across the window instead of a title bar, Files and Paper trail as full screens with filters, and mail that
@@ -840,7 +864,8 @@ The Linux private alpha, and the first installers built from a version tag.
 - Mail HTML renders sandboxed without scripts; remote images wait until you load them.
 - Passwords live only in the system keyring.
 
-[Unreleased]: https://github.com/nedimperva/tern/compare/v2.6.0...HEAD
+[Unreleased]: https://github.com/nedimperva/tern/compare/v2.6.1...HEAD
+[2.6.1]: https://github.com/nedimperva/tern/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/nedimperva/tern/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/nedimperva/tern/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/nedimperva/tern/compare/v2.3.0...v2.4.0

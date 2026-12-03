@@ -674,6 +674,18 @@ pub enum OutboxOp {
         #[serde(default)]
         waiting: Vec<i64>,
     },
+    /// Permanent delete (expunge) from a folder, used when deleting mail already in Trash.
+    Delete {
+        folder: String,
+        uids: Vec<u32>,
+        #[serde(default)]
+        validity: Option<u32>,
+        #[serde(default)]
+        waiting: Vec<i64>,
+        /// Bare Message-IDs, to find the messages again if the folder was renumbered before this ran.
+        #[serde(default)]
+        message_ids: Vec<String>,
+    },
     Send(Draft),
     /// A Gmail label added to messages (a COPY from All Mail into the label's folder) or taken off (deleting them
     /// from the label's folder, which in Gmail removes only the label). `uids` are All Mail's.
@@ -755,6 +767,9 @@ pub struct SearchResult {
     pub rows: Vec<MessageRow>,
     /// The query has words, and some mail has no body here yet: words in those bodies were not searched.
     pub partial: bool,
+    /// More distinct matching messages exist after this page, even if deduplication shrank `rows`.
+    #[serde(default)]
+    pub has_more: bool,
 }
 
 /// Queued work not yet on the server and not given up, for the "changes waiting" list.

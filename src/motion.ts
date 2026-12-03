@@ -3,7 +3,7 @@
 // between the list and a mail, and a thread's messages making room. Durations come from the tokens, so reduced
 // motion (0 ms there) turns all of it off.
 
-import { keyOf } from "./app/rows";
+import { rowKey } from "./app/rows";
 import type { ThreadRow } from "./api";
 
 /** Which way a row leaves: Done to the right, Trash to the left, snoozed or shelved up out of the way. */
@@ -18,7 +18,7 @@ const OFF: Record<Way, string> = {
 const EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)";
 
 /** The element id of a row in the list. */
-export const rowId = (row: ThreadRow) => `crow-${keyOf(row).replace(/[^\w-]/g, "_")}`;
+export const rowId = (row: ThreadRow) => `crow-${rowKey(row).replace(/[^\w-]/g, "_")}`;
 
 function ms(token: "--d-base" | "--d-slow") {
   return Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(token)) || 0;

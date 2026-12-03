@@ -168,7 +168,9 @@ impl Store {
             let mut stmt = tx.prepare("SELECT payload FROM outbox WHERE account_id = ?1")?;
             for payload in stmt.query_map([account_id], |r| r.get::<_, String>(0))? {
                 match serde_json::from_str::<OutboxOp>(&payload?)? {
-                    OutboxOp::Flags { folder, .. } | OutboxOp::Import { folder, .. } => {
+                    OutboxOp::Flags { folder, .. }
+                    | OutboxOp::Delete { folder, .. }
+                    | OutboxOp::Import { folder, .. } => {
                         named.insert(folder);
                     }
                     // A sent copy goes to whichever folder is Sent when it goes out (see sync::run_op).
@@ -407,12 +409,12 @@ impl Store {
         Ok(gone)
     }
 
-    /// After All Mail syncs: a message archived here moved its row into All Mail without a uid, while All Mail
-    /// already had the message. Once nothing is queued, that moved copy is a duplicate and goes. Returns how many.
+    /// After All Mail, Trash or Spam syncs: a message moved here on Gmail may have left extra `uid IS NULL` copies
+    /// beside the copy that claimed the server UID. Once nothing is queued, those duplicates go. Returns how many.
     pub fn drop_moved_duplicates(&self, folder_id: i64) -> Result<usize> {
         Ok(self.conn().execute(
             "DELETE FROM messages AS d WHERE d.folder_id = ?1 AND d.uid IS NULL AND d.message_id IS NOT NULL
-               AND (SELECT role FROM folders WHERE id = ?1) = 'all'
+               AND (SELECT role FROM folders WHERE id = ?1) IN ('all', 'trash', 'junk')
                AND EXISTS (SELECT 1 FROM messages o WHERE o.folder_id = ?1 AND o.uid IS NOT NULL
                            AND o.message_id = d.message_id)
                AND NOT EXISTS (SELECT 1 FROM outbox WHERE account_id = d.account_id AND gave_up_at IS NULL)",
@@ -521,7 +523,8 @@ impl Store {
                 OutboxOp::Flags { revert, .. } => keep.extend(revert.iter().map(|r| r.0)),
                 OutboxOp::Move { revert, .. } => keep.extend(revert.iter().map(|r| r.0)),
                 OutboxOp::Label { ids, .. } => keep.extend(ids.iter().copied()),
-                OutboxOp::Send(_)
+                OutboxOp::Delete { .. }
+                | OutboxOp::Send(_)
                 | OutboxOp::Append { .. }
                 | OutboxOp::Unsubscribe { .. }
                 | OutboxOp::Task { .. }

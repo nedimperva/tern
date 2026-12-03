@@ -293,6 +293,8 @@ export type ThreadRow = MessageRow & {
   group?: ThreadRow[];
   /** Found by searching the server, its text not here yet. */
   fromServer?: boolean;
+  /** Row came from search (message-level identity rather than conversation-level). */
+  searchHit?: boolean;
 };
 /** Where an account's sync stands. */
 export type SyncState = "connecting" | "syncing" | "idle" | "offline" | "auth-failed" | "paused";
@@ -446,7 +448,7 @@ export interface Api {
   labelConversations(ids: number[], label: number, add: boolean): Promise<Applied>;
   thread(id: number): Promise<ThreadMessage[]>;
   /** Search with filters (see crates/tern-core/src/query.rs). `partial`: words were not looked for in mail without its text. */
-  search(query: string, before: Cursor | null, limit: number): Promise<{ rows: MessageRow[]; partial: boolean }>;
+  search(query: string, before: Cursor | null, limit: number): Promise<{ rows: MessageRow[]; partial: boolean; hasMore: boolean }>;
   /** How many messages a search finds in all (idea 107). */
   searchCount(query: string): Promise<number>;
   /** These messages as rows, where they are now. */
@@ -1394,23 +1396,27 @@ function fake(): Api {
       const marked = terms.includes("is:marked");
       const noted = terms.includes("has:note");
       const asleep = terms.includes("is:snoozed");
-      terms = terms.filter((t) => t !== "is:marked" && t !== "has:note" && t !== "is:snoozed");
+      const hasFolder = terms.some((t) => /^(?:in|label):/.test(t));
+      terms = terms.filter((t) => t !== "is:marked" && t !== "has:note" && t !== "is:snoozed" && !/^(?:in|label):/.test(t));
       const notes = (m: ThreadMessage) => fakeMarks.filter((k) => k.message === m.id).map((k) => `${k.text} ${k.note}`).join(" ");
-      const rows = messages
+      const matched = messages
+        .filter((m) => hasFolder || (m.folderId !== 4 && m.folderId !== 5))
         .filter((m) => !marked || fakeMarks.some((k) => k.message === m.id))
         .filter((m) => !noted || fakeMarks.some((k) => k.message === m.id && k.note))
         .filter((m) => !asleep || snoozed.has(m.threadId))
         .filter((m) => terms.every((t) => `${m.subject} ${m.fromName} ${m.bodyText} ${notes(m)}`.toLowerCase().includes(t)))
         .sort((a, b) => b.date - a.date || b.id - a.id)
-        .filter((m) => !before || m.date < before.date || (m.date === before.date && m.id < before.id))
-        .slice(0, limit)
-        .map(row);
-      return { rows, partial: terms.length > 0 };
+        .filter((m) => !before || m.date < before.date || (m.date === before.date && m.id < before.id));
+      const rows = matched.slice(0, limit).map(row);
+      return { rows, partial: terms.length > 0, hasMore: matched.length > limit };
     },
     messageRows: async (ids) => messages.filter((m) => ids.includes(m.id)).map(row),
     searchCount: async (query) => {
+      const hasFolder = /\b(?:in|label):/i.test(query);
       const terms = query.toLowerCase().split(/\s+/).filter((t) => t && !t.includes(":"));
-      return messages.filter((m) => terms.every((t) => `${m.subject} ${m.fromName} ${m.bodyText}`.toLowerCase().includes(t))).length;
+      return messages
+        .filter((m) => hasFolder || (m.folderId !== 4 && m.folderId !== 5))
+        .filter((m) => terms.every((t) => `${m.subject} ${m.fromName} ${m.bodyText}`.toLowerCase().includes(t))).length;
     },
     apply: async (ids, action) => {
       const before = messages.map((m) => ({ ...m }));
@@ -1418,12 +1424,18 @@ function fake(): Api {
         typeof action === "object"
           ? action.moveTo
           : ({ archive: 2, trash: 4, junk: 5, inbox: 1 } as Record<string, number>)[action] ?? null;
-      messages = messages.map((m) => {
-        if (!ids.includes(m.id)) return m;
-        if (dest) return { ...m, folderId: dest };
-        if (action === "markRead" || action === "markUnread") return { ...m, seen: action === "markRead" };
-        return { ...m, flagged: action === "star" };
+      const permanent = action === "trash" && ids.every((id) => messages.find((m) => m.id === id)?.folderId === 4);
+      messages = messages.flatMap((m) => {
+        if (!ids.includes(m.id)) return [m];
+        if (action === "trash" && m.folderId === 4) return [];
+        if (dest) return [{ ...m, folderId: dest }];
+        if (action === "markRead" || action === "markUnread") return [{ ...m, seen: action === "markRead" }];
+        return [{ ...m, flagged: action === "star" }];
       });
+      if (permanent) {
+        changed();
+        return { token: [], accounts: [1], drafts: [] };
+      }
       const token = nextToken++;
       pending.set(token, () => (messages = before));
       setTimeout(() => pending.delete(token), 5000);

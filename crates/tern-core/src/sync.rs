@@ -37,6 +37,8 @@ const BACKFILL_BUDGET: Duration = Duration::from_secs(15);
 const FOLDER_INTERVAL: Duration = Duration::from_secs(5 * 60);
 /// Flags read per FETCH on a server that cannot say which changed.
 const FLAG_BATCH: usize = 5_000;
+/// Most messages per outbox IMAP mutation (MOVE / STORE / EXPUNGE), so bulk deletes don't hit server limits.
+const OP_CHUNK: usize = 100;
 /// Most messages per FETCH.
 const FETCH_CHUNK: usize = 50;
 /// Most bytes per FETCH, so one batch of big attachments doesn't become a single long wait.
@@ -1190,8 +1192,11 @@ async fn run_op<S: Stream>(
             if found.is_empty() {
                 return Ok(Vec::new());
             }
-            let set = uid_set(&found.keys().copied().collect::<Vec<_>>());
-            within(s.store_flag(&set, flag, *add)).await?;
+            let mut all: Vec<u32> = found.keys().copied().collect();
+            all.sort_unstable();
+            for chunk in all.chunks(OP_CHUNK) {
+                within(s.store_flag(&uid_set(chunk), flag, *add)).await?;
+            }
         }
         OutboxOp::Move { folder, dest, uids, revert, validity, waiting } => {
             let ids: Vec<i64> = revert.iter().map(|r| r.0).collect();
@@ -1206,14 +1211,47 @@ async fn run_op<S: Stream>(
             if found.is_empty() {
                 return Ok(Vec::new());
             }
-            let set = uid_set(&found.keys().copied().collect::<Vec<_>>());
-            let placed: Vec<(i64, u32)> = within(s.move_to(&set, dest))
-                .await?
-                .into_iter()
-                .filter_map(|(from, to)| Some((found.get(&from).copied().flatten()?, to)))
-                .collect();
-            // Later work on these messages may be waiting to learn where they went.
-            store.moved(account.id, dest, &placed)?;
+            let mut all: Vec<u32> = found.keys().copied().collect();
+            all.sort_unstable();
+            for chunk in all.chunks(OP_CHUNK) {
+                let set = uid_set(chunk);
+                let placed: Vec<(i64, u32)> = within(s.move_to(&set, dest))
+                    .await?
+                    .into_iter()
+                    .filter_map(|(from, to)| Some((found.get(&from).copied().flatten()?, to)))
+                    .collect();
+                // Later work on these messages may be waiting to learn where they went.
+                store.moved(account.id, dest, &placed)?;
+            }
+        }
+        OutboxOp::Delete { folder, uids, validity, waiting, message_ids } => {
+            let selected = within(s.select(folder)).await?;
+            let renumbered = validity.is_some() && selected.uid_validity != *validity;
+            let mut target: Vec<u32> = if renumbered { Vec::new() } else { uids.clone() };
+            if (renumbered || !waiting.is_empty() || target.is_empty()) && !message_ids.is_empty() {
+                let mut missing = Vec::new();
+                for mid in message_ids {
+                    let found = within(s.find_message_id(mid)).await?;
+                    if found.is_empty() {
+                        missing.push(mid.as_str());
+                    } else {
+                        target.extend(found);
+                    }
+                }
+                if !missing.is_empty() && selected.exists > 0 {
+                    for (uid, mid) in within(s.message_ids("1:*")).await? {
+                        if missing.contains(&mid.as_str()) {
+                            target.push(uid);
+                        }
+                    }
+                }
+            }
+            target.sort_unstable();
+            target.dedup();
+            // Already expunged elsewhere: nothing left to delete.
+            for chunk in target.chunks(OP_CHUNK) {
+                within(s.delete(&uid_set(chunk))).await?;
+            }
         }
         OutboxOp::Label { folder, uids, label, add: true, ids, validity, .. } => {
             let found = locate(s, store, folder, uids, *validity, &[], ids).await?;
@@ -1427,7 +1465,14 @@ async fn search_folders<S: Stream>(
             }
             continue;
         }
-        let uids = within_for(SEARCH_TIMEOUT, s.search_text(words)).await?;
+        let uids = match within_for(SEARCH_TIMEOUT, s.search_text(words)).await {
+            Ok(uids) => uids,
+            Err(e) if connection_broke(&e) => return Err(e),
+            Err(e) => {
+                log::warn!("server search in {name}: {e:#}");
+                continue;
+            }
+        };
         ids.extend(store.ids_for_uids(*folder_id, &uids)?);
     }
     Ok(ids)
@@ -1515,7 +1560,10 @@ fn by_size<'a>(uids: &'a [u32], sizes: &HashMap<u32, u32>) -> Vec<&'a [u32]> {
 }
 
 fn uid_set(uids: &[u32]) -> String {
-    uids.iter().map(u32::to_string).collect::<Vec<_>>().join(",")
+    let mut sorted = uids.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    sorted.iter().map(u32::to_string).collect::<Vec<_>>().join(",")
 }
 
 #[cfg(test)]

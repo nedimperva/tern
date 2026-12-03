@@ -670,9 +670,9 @@ fn waiting_on(conn: &Connection, id: i64, op: &OutboxOp) -> Result<Vec<(i64, Out
     for (later_id, payload, claimed) in later {
         let later_op = serde_json::from_str::<OutboxOp>(&payload)?;
         let waits = match &later_op {
-            OutboxOp::Flags { waiting, .. } | OutboxOp::Move { waiting, .. } => {
-                waiting.iter().any(|w| moved.contains(w))
-            }
+            OutboxOp::Flags { waiting, .. }
+            | OutboxOp::Move { waiting, .. }
+            | OutboxOp::Delete { waiting, .. } => waiting.iter().any(|w| moved.contains(w)),
             _ => false,
         };
         if waits {
@@ -769,7 +769,10 @@ fn revert(conn: &Connection, op: &OutboxOp) -> Result<()> {
             conn.execute("UPDATE tasks SET done = ?2 WHERE id = ?1", params![local, !done])?;
         }
         OutboxOp::Import { import, .. } => forget_import(conn, *import)?,
-        OutboxOp::Send(_) | OutboxOp::Append { .. } | OutboxOp::Unsubscribe { .. } => {}
+        OutboxOp::Delete { .. }
+        | OutboxOp::Send(_)
+        | OutboxOp::Append { .. }
+        | OutboxOp::Unsubscribe { .. } => {}
     }
     Ok(())
 }
@@ -802,6 +805,9 @@ fn describe(op: &OutboxOp) -> String {
         OutboxOp::Send(draft) => format!("Send “{}”", draft.subject),
         OutboxOp::Append { subject, folder, .. } => format!("Save “{subject}” to {folder}"),
         OutboxOp::Move { dest, uids, .. } => format!("Move {} to {dest}", count(uids.len())),
+        OutboxOp::Delete { uids, message_ids, .. } => {
+            format!("Delete {} permanently", count(uids.len().max(message_ids.len())))
+        }
         OutboxOp::Label { label, add: true, uids, .. } => format!("Label {} {label}", count(uids.len())),
         OutboxOp::Label { label, add: false, uids, .. } => {
             format!("Remove the label {label} from {}", count(uids.len()))
