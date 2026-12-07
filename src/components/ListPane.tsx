@@ -8,6 +8,7 @@ import {
   accounts,
   docked,
   focus,
+  listed,
   openRow,
   partial,
   query,
@@ -381,6 +382,7 @@ export function ListPane(props: {
           onEnd={loadMore}
           heading={dated() ? (row, above) => dayHeading(row, above) : undefined}
           headingHeight={DAY_HEADING}
+          resetKey={listed()}
         >
           {(row, index) => (
             <ConversationRow

@@ -1,4 +1,5 @@
-import { createEffect, createMemo, createRenderEffect, createSignal, For, type JSX, on, onCleanup, onMount } from "solid-js";
+import { createMemo, createRenderEffect, createSignal, For, type JSX, on, onCleanup, onMount } from "solid-js";
+import { createScrollFollow } from "../virtualScroll";
 
 /// Draws only the rows in view (plus a few either side), so 50 rows or 50,000 cost the same.
 export function VirtualList<T>(props: {
@@ -13,6 +14,7 @@ export function VirtualList<T>(props: {
   /** A heading over this row, given the one above it ("Today", "Yesterday"): a quiet line that takes `headingHeight`. */
   heading?: (item: T, above: T | undefined) => string | null;
   headingHeight?: number;
+  resetKey?: string | number;
   children: (item: T, index: () => number) => JSX.Element;
 }) {
   let el!: HTMLDivElement;
@@ -51,7 +53,7 @@ export function VirtualList<T>(props: {
         snap();
         if (savedTop > 0 && el.scrollTop !== savedTop) {
           el.scrollTop = savedTop;
-          if (el.scrollTop !== top()) setTop(el.scrollTop);
+          setTop(el.scrollTop);
         }
       }
       cancelAnimationFrame(raf);
@@ -114,15 +116,18 @@ export function VirtualList<T>(props: {
 
   // Keep the focused row inside the middle 60 % of the view (§5): a step past that band scrolls by that step, so
   // j/k never jump the list by more than a row.
-  createEffect(() => {
-    const h = props.rowHeight;
-    const y = rowTop(props.selected);
-    if (el.clientHeight === 0) return;
-    const band = el.clientHeight * 0.2;
-    if (y < el.scrollTop + band) el.scrollTop = Math.max(0, y - band);
-    else if (y + h > el.scrollTop + el.clientHeight - band) el.scrollTop = y + h - el.clientHeight + band;
-    savedTop = el.scrollTop;
-    if (el.scrollTop !== top()) setTop(el.scrollTop);
+  createScrollFollow({
+    el: () => el,
+    selected: () => props.selected,
+    rowHeight: () => props.rowHeight,
+    hasHeading: () => !!props.heading,
+    resetKey: () => props.resetKey,
+    rowTop,
+    onScrollTop: (next) => {
+      savedTop = next;
+      setTop(next);
+    },
+    onEnd: () => props.onEnd?.(),
   });
 
   const onScroll = () => {

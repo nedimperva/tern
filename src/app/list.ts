@@ -109,13 +109,12 @@ export async function load() {
   let found: { rows: import("../api").MessageRow[]; partial: boolean; hasMore: boolean } | null = null;
   let read: ThreadRow[];
   const screening = !q && role() === "new_people";
+  const wantRows = screening ? 1000 : sameList ? Math.max(PAGE, rows().length) : PAGE;
   try {
     found = q ? await api.search(q, null, want) : null;
     read = found
       ? found.rows.map((m) => asRow(m, true))
-      : await timeQuery(() =>
-          api.listThreads(target(), null, screening ? 1000 : sameList ? Math.max(PAGE, rows().length) : PAGE),
-        );
+      : await timeQuery(() => api.listThreads(target(), null, wantRows));
   } catch (e) {
     if (ticket === generation) showToast(String(e), []);
     return;
@@ -129,12 +128,12 @@ export async function load() {
   const fromServer = found && !more && serverFound().query === q ? serverFound().rows.filter((r) => !localIds.has(r.id)) : [];
   const page = screening ? people(read) : [...read, ...fromServer];
   setPartial(found?.partial ?? false);
-  exhausted = found ? !more : screening || page.length < PAGE;
+  exhausted = found ? !more : screening || page.length < wantRows;
   if (found && !more) setSearchTotal(read.length);
   else if (found) void api.searchCount(q).then((n) => ticket === generation && setSearchTotal(Math.max(n, read.length)), () => {});
   else setSearchTotal(null);
-  // Focus stays on the same row if it is still there, else on the same place in the list.
-  const focusedKey = current() && rowKey(current()!);
+  // Focus stays on the same row if reloading the same list and it is still there; switching lists starts at the top.
+  const focusedKey = sameList ? current() && rowKey(current()!) : null;
   batch(() => {
     setRows(keepRows(rows(), page));
     setListed(key);
@@ -169,8 +168,10 @@ export async function loadMore() {
     }
     const page = await api.listThreads(target(), { date: last.date, id: last.id }, PAGE);
     if (ticket !== generation) return;
+    const shown = new Set(rows().map(rowKey));
+    const fresh = page.filter((r) => !shown.has(rowKey(r)));
     exhausted = page.length < PAGE;
-    setRows([...rows(), ...page]);
+    if (fresh.length) setRows([...rows(), ...fresh]);
   } catch (e) {
     if (ticket === generation) {
       exhausted = false;
