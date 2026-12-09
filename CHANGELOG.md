@@ -7,6 +7,10 @@ every release needs one here before it is tagged.
 
 ## [Unreleased]
 
+### Fixed
+
+- HTML mail no longer shows its page title as a line of text above the message. Mail already downloaded is fixed too.
+
 ## [2.6.1] - 2026-12-03
 
 Reliable deletion from Trash, Gmail and Search, and a calmer, more accurate search.
