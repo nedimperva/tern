@@ -10,6 +10,8 @@ every release needs one here before it is tagged.
 ### Fixed
 
 - HTML mail no longer shows its page title as a line of text above the message. Mail already downloaded is fixed too.
+- Long lists no longer jump back while you scroll or when more mail loads. Switching to another list starts at the top,
+  and loading more mail no longer adds the same message twice.
 
 ## [2.6.1] - 2026-12-03
 
