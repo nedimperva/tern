@@ -2,7 +2,8 @@ import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Icon } from "./Icon";
 import { api, type AiOvernight, type ThreadRow } from "../api";
 import { asRow } from "../app/rows";
-import { closeScreen, start, waitedFor, waitingSince } from "../day";
+import { closeScreen, start } from "../day";
+import { waitedFor, waitingSince } from "../listDays";
 import { typing } from "../keys";
 import { setSetting, settings } from "../settings";
 import { weekReport, weekStart } from "../tide";
@@ -163,7 +164,7 @@ export function DayScreen(props: {
     return `${when}${props.name ? `, ${props.name}` : ""}. ${tide}`;
   };
   const kicker = () =>
-    `${new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })} · ${new Date().toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+    new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
   const startLabel = () => {
     const f = first();
     return f ? `Start with ${sender(f).split(" ")[0]}` : "Start";
@@ -171,7 +172,7 @@ export function DayScreen(props: {
   const overnight = () => {
     const parts = [`${s().newSince} came in since you were here`];
     if (s().rest) parts.push(`${s().rest} went to Other`);
-    return parts.join(" · ");
+    return parts.join(", ");
   };
   const readingTime = () => s().toRead.reduce((sum, r) => sum + (r.minutes ?? 0), 0);
 
@@ -187,19 +188,21 @@ export function DayScreen(props: {
   onMount(() => window.addEventListener("keydown", onKey, true));
   onCleanup(() => window.removeEventListener("keydown", onKey, true));
 
-  // `subject`: the subject on its own line above `line` (Needs you, idea 41).
-  const Card = (c: { row: ThreadRow; when: string; urgent?: boolean; line?: string; subject?: boolean }) => (
-    <button type="button" class="tide-card" onClick={() => props.onOpen(c.row)}>
+  // One line each: who and since when, then the subject with the first words after it.
+  const Line = (c: { row: ThreadRow; when?: string; lead?: string; words?: string }) => (
+    <button type="button" class="tide-line" onClick={() => props.onOpen(c.row)}>
       <span class="who">
         <strong>{sender(c.row)}</strong>
-        <span class="when" classList={{ urgent: c.urgent }}>
-          {c.when}
-        </span>
+        <span class="when">{c.when}</span>
       </span>
-      <Show when={c.subject}>
+      <span class="what">
+        {c.lead}
         <span class="subject">{c.row.subject || "(no subject)"}</span>
-      </Show>
-      <span class="what">{c.line ?? (c.row.subject || "(no subject)")}</span>
+        <Show when={c.words}>
+          {" "}
+          <span class="words">{c.words}</span>
+        </Show>
+      </span>
     </button>
   );
 
@@ -207,15 +210,15 @@ export function DayScreen(props: {
     <div class="tide zero" role="dialog" aria-label="Your day">
       <div class="tide-sky" classList={{ "after-dark": night }}>
         <svg viewBox="0 0 1280 220" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-          <circle class="orb" cx="1060" cy={night ? 80 : 96} r={night ? 34 : 44} />
+          <circle class="orb" cx="1060" cy={night ? 110 : 120} r={night ? 32 : 40} />
           <path class="sea" d="M0 170 C 260 160 520 182 780 170 S 1140 158 1280 168 L1280 220 L0 220 Z" />
-          <path class="tern" d="M860 70 l64 -24 l-28 32 l76 -9 l-86 28 z" />
-          <path class="tern small" d="M960 116 l34 -12 l-14 16 l40 -4 l-46 14 z" />
+          <path class="tern" d="M860 94 l64 -24 l-28 32 l76 -9 l-86 28 z" />
+          <path class="tern small" d="M950 142 l34 -12 l-14 16 l40 -4 l-46 14 z" />
         </svg>
         <header>
           <span class="spacer" />
-          <button type="button" class="link" onClick={closeScreen}>
-            Go to the inbox <kbd>Esc</kbd>
+          <button type="button" class="link" onClick={closeScreen} title="Go to the inbox (Esc)">
+            Go to the inbox
           </button>
         </header>
         <div class="tide-words">
@@ -233,10 +236,10 @@ export function DayScreen(props: {
       <div class="tide-columns">
         <section aria-labelledby="tide-need">
           <h2 id="tide-need">
-            Needs you <span class="count urgent">{s().needYou.length || ""}</span>
+            Needs you <span class="count">{s().needYou.length || ""}</span>
           </h2>
           <For each={s().needYou.slice(0, 5)} fallback={<p class="tide-empty">Nothing waits on you.</p>}>
-            {(t) => <Card row={t} when={waitedFor(t.date)} urgent={Date.now() / 1000 - t.date > 2 * 86_400} subject={!!t.snippet} line={t.snippet || t.subject} />}
+            {(t) => <Line row={t} when={waitedFor(t.date)} words={t.snippet} />}
           </For>
           <Show when={s().needYou.length > 5}>
             <button type="button" class="link tide-more" onClick={props.onStart}>
@@ -250,45 +253,44 @@ export function DayScreen(props: {
             Waiting on others <span class="count">{s().waiting.length || ""}</span>
           </h2>
           <For each={s().waiting.slice(0, 4)} fallback={<p class="tide-empty">Nobody owes you an answer.</p>}>
-            {(t) => <Card row={t} when={waitingSince(t.date)} line={`You wrote: ${t.subject || "(no subject)"}`} />}
+            {(t) => <Line row={t} when={waitingSince(t.date)} lead="You wrote: " />}
           </For>
           <Show when={s().back.length}>
-            <h2 class="tide-sub">Came back today</h2>
-            <For each={s().back.slice(0, 3)}>{(t) => <Card row={t} when="back from snooze" />}</For>
+            <h2 class="tide-sub">
+              Came back today <span class="count">{s().back.length}</span>
+            </h2>
+            <For each={s().back.slice(0, 3)}>{(t) => <Line row={t} />}</For>
           </Show>
         </section>
 
         <section aria-labelledby="tide-read">
           <h2 id="tide-read">
-            To read, when there's time <span class="count">{readingTime() ? `· ${readingTime()} min` : ""}</span>
+            To read <span class="count">{readingTime() ? `${readingTime()} min` : ""}</span>
           </h2>
-          <div class="tide-reads">
-            <For each={s().toRead} fallback={<p class="tide-empty">Nothing on the shelf.</p>}>
-              {(r) => (
-                <button type="button" class="tide-read" onClick={() => props.onOpen(r)}>
-                  <span class="title">{r.subject || "(no subject)"}</span>
-                  <span class="meta">
-                    {sender(r)}
-                    {r.minutes ? ` · ${r.minutes} min` : ""}
-                  </span>
-                </button>
-              )}
-            </For>
-          </div>
+          <For each={s().toRead} fallback={<p class="tide-empty">Nothing on the shelf.</p>}>
+            {(r) => (
+              <button type="button" class="tide-line read" onClick={() => props.onOpen(r)}>
+                <span class="who">
+                  <strong>{r.subject || "(no subject)"}</strong>
+                  <span class="when">{r.minutes ? `${r.minutes} min` : ""}</span>
+                </span>
+                <span class="what">{sender(r)}</span>
+              </button>
+            )}
+          </For>
         </section>
       </div>
 
       <footer class="tide-foot">
-        <span>{overnight()}</span>
+        <span title="Made on this computer from your mail">{overnight()}</span>
         <span class="spacer" />
-        <span class="quiet">Made on this computer from your mail.</span>
         <Show when={s().rest}>
-          <button type="button" onClick={props.onDoneUpdates}>
-            Done all {s().rest} updates <kbd>Shift E</kbd>
+          <button type="button" class="word" onClick={props.onDoneUpdates} title="Take them out of the inbox (Shift+E)">
+            Done all {s().rest} updates
           </button>
         </Show>
-        <button type="button" class="primary" onClick={props.onStart}>
-          {startLabel()} <kbd>Enter</kbd>
+        <button type="button" class="primary" onClick={props.onStart} title={`${startLabel()} (Enter)`}>
+          {startLabel()}
         </button>
       </footer>
     </div>

@@ -73,7 +73,7 @@ function Empty() {
   );
 }
 
-/** The icon each split tab shows (Lucide, see Icon.tsx). */
+/** The icon a split tab falls back to where there is no room for its name (Lucide, see Icon.tsx). */
 const TAB_ICON: Record<string, IconName> = {
   important: "circle-alert",
   bulk: "mail",
@@ -145,6 +145,8 @@ export function ListPane(props: {
   // Day headings in the full-width list where rows run newest first by date; not in the narrow column beside a
   // conversation, search results, Snoozed (sorted by when they come back) or New people (a row per person).
   const dated = () => !props.split && !searching() && !["snoozed", "new_people", "later"].includes(role());
+  /** Some row has a label, so the rows keep a column for them and every snippet stops at the same place. */
+  const labelled = createMemo(() => rows().some((r) => r.labels?.length));
   const parsed = createMemo(() => splitSearch(query()));
   const chips = () => parsed().chips;
   const words = () => parsed().words;
@@ -212,7 +214,7 @@ export function ListPane(props: {
                   title={"role" in s.target && s.target.role === "new_people" ? "First mail from people you haven't written to (G N)" : s.name}
                   aria-label={"role" in s.target && s.target.role === "new_people" ? `New people, ${tabUnread(s.target)} waiting` : s.name}
                 >
-                  {/* Each tab has its icon; beside a narrow list only the open tab keeps its name (styles.css). */}
+                  {/* A word; its icon takes over only where the words can't all fit (styles.css). */}
                   <Icon name={TAB_ICON[tabRole(s.target)] ?? "inbox"} size={13} />
                   <span class="name">{s.name}</span>
                   <Show when={tabUnread(s.target)}>
@@ -224,7 +226,7 @@ export function ListPane(props: {
           </div>
         </Show>
       </Show>
-        <div class="search-box" classList={{ open: growing() }}>
+        <div class="search-box" classList={{ open: growing() }} title={growing() ? undefined : "Search (/)"}>
           <Icon name="search" size={14} />
           <For each={growing() ? chips() : []}>
             {(c) => (
@@ -253,10 +255,6 @@ export function ListPane(props: {
             onFocus={() => setSearchFocused(true)}
             onBlur={() => setSearchFocused(false)}
           />
-          {/* The key as a keycap like every other hint, not a "/" typed after the placeholder (idea 102). */}
-          <Show when={!growing()}>
-            <kbd class="search-key">/</kbd>
-          </Show>
           {/* Before there are results the filters float under the field; after, they take a row under the count, so
               they stop covering the first results (idea 100). */}
           <Show when={searchFocused() && !filtersDocked()}>
@@ -278,7 +276,7 @@ export function ListPane(props: {
 
   return (
     // In Starred every row is starred, so the stars say nothing there (idea 42).
-    <main class="list-pane" classList={{ starred: role() === "starred" }}>
+    <main class="list-pane" classList={{ starred: role() === "starred", labelled: labelled() }}>
       {/* The list's head: tabs, search and sync. With the sidebar docked its toggle and New mail are in the
           sidebar's own head; without it they lead here. */}
       <header class="list-header" data-tauri-drag-region="deep">
@@ -390,6 +388,7 @@ export function ListPane(props: {
               focused={index() === focus()}
               selected={selection().has(rowKey(row))}
               narrow={props.split}
+              dated={dated()}
               needsYou={props.needsYou.has(keyOf(row))}
               hits={props.hits}
               account={accountOf(row)}

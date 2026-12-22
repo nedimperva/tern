@@ -366,7 +366,13 @@ button.primary kbd {
   gap: var(--s-3);
   height: var(--head-h);
   padding: 0 var(--s-3);
-  border-bottom: 1px solid var(--line);
+}
+/* With the sidebar docked nothing leads the head: the tabs start where the rows' names and the day headings do. */
+.window.docked .list-header {
+  padding-left: 40px;
+}
+.window.docked .app.split .list-header {
+  padding-left: 36px;
 }
 /* With no conversation beside it the list's head is the rightmost: room for the window's buttons (Windows). */
 .app:not(.split, .full) .list-header {
@@ -393,37 +399,39 @@ button.primary kbd {
 :root[data-density="spacious"] .crow {
   font-size: calc(var(--t-md) + 2px);
 }
-/* The search field: a box with the filters as chips and the words after them. It grows over the tabs while it has
+/* The search field: an icon and a word at rest; in use, a box with the filters as chips and the words after them. It grows over the tabs while it has
    the focus or holds a search (canvas "Tern title bar ideas", 3); beside a conversation it is a "/" until then. */
 .search-box {
   position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
-  width: 220px;
+  width: 92px;
   height: 30px;
   box-sizing: border-box;
   padding: 0 var(--s-2);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-md);
-  background: var(--bg-0);
   color: var(--fg-2);
+  font-size: var(--t-md);
 }
-.search-box:focus-within {
-  border-color: var(--accent);
+.search-box:not(.open):hover {
+  background: var(--bg-2);
+  color: var(--fg-0);
+}
+.search-box .search::placeholder {
+  color: inherit;
+  opacity: 1;
 }
 .search-box.open {
   flex: 1;
   width: auto;
   max-width: 760px;
+  border-color: var(--line);
+  background: var(--bg-0);
 }
-.search-box .search-key {
-  flex: none;
-  margin: 0;
-  pointer-events: none;
-}
-.app.split .search-box .search-key{
-  display: none;
+.search-box.open:focus-within {
+  border-color: var(--accent);
 }
 .search-box .search {
   flex: 1;
@@ -569,9 +577,6 @@ button.primary kbd {
     padding: 0;
     justify-content: center;
   }
-  .list-header .search-box .search-key {
-    display: none;
-  }
   .list-header .search-box:not(.open) .search {
     position: absolute;
     inset: 0;
@@ -600,7 +605,7 @@ button.primary kbd {
 .vlist.no-slide .vhead {
   transition: none;
 }
-/* A day's heading in the list, like the thread's: small capitals, then a rule to the edge. */
+/* A day's heading in the list: a quiet word over the names, on their edge. Space does the dividing, not a rule. */
 .vhead {
   position: absolute;
   left: 0;
@@ -608,21 +613,13 @@ button.primary kbd {
   top: 0;
   display: flex;
   align-items: flex-end;
-  gap: var(--s-3);
-  padding: 0 var(--s-4) 6px var(--s-4);
+  padding: 0 var(--s-4) 6px 40px;
   box-sizing: border-box;
   font-size: var(--t-sm);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--fg-2);
   pointer-events: none;
   transition: transform var(--d-base) var(--ease);
-}
-.vhead::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  margin-bottom: 5px;
-  background: var(--line);
 }
 /* A row that just left, drawn once more while it slides away (motion.ts). */
 .vrow-ghost {
@@ -1124,7 +1121,7 @@ button.primary kbd {
 
 .splits {
   display: flex;
-  gap: var(--s-4);
+  gap: 22px;
   flex: 1;
   min-width: 0;
   height: 100%;
@@ -1132,7 +1129,7 @@ button.primary kbd {
 /* Beside an open conversation the list is narrow: the tabs close up, and slide sideways rather than wrap
    "New people" when four tabs with counts still don't fit. */
 .split .splits {
-  gap: var(--s-3);
+  gap: 14px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -1145,33 +1142,40 @@ button.primary kbd {
   white-space: nowrap;
   background: none;
   border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  padding: 0 2px;
-  color: var(--fg-1);
+  border-radius: var(--r-sm);
+  padding: 0;
+  color: var(--fg-2);
   font-size: var(--t-md);
   display: flex;
   align-items: center;
   gap: 6px;
 }
+.splits button:hover {
+  color: var(--fg-0);
+}
 .splits button.active {
   color: var(--fg-0);
   font-weight: 600;
-  border-bottom-color: var(--accent);
+}
+.splits button:not(.people) > svg {
+  display: none;
 }
 .splits .count {
   font-size: var(--t-sm);
   color: var(--fg-2);
   font-weight: 400;
 }
-/* Each tab has its icon. Where the tabs run short of room (beside a conversation, or a narrow window) only the open
-   tab keeps its name; the others are icons, and their names stay in aria-label and the tooltip. */
+/* Tabs are words. Where even the words don't fit (beside a conversation with the sidebar closed) only the open tab
+   keeps its name; the others are icons, and their names stay in aria-label and the tooltip. */
 .splits {
   container: tabs / inline-size;
 }
-@container tabs (max-width: 300px) {
+@container tabs (max-width: 176px) {
   .splits button:not(.active) .name {
     display: none;
+  }
+  .splits button:not(.active, .people) > svg {
+    display: block;
   }
 }
 /* Beside a conversation the list's column is 340 px: the unread counts go, so every tab's name fits (Starred was cut
@@ -1321,10 +1325,10 @@ button.primary kbd {
   color: var(--fg-2);
 }
 .crow .what {
+  position: relative;
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 .crow .snippet {
   color: var(--fg-2);
@@ -1339,21 +1343,33 @@ button.primary kbd {
 .conversation-head .labels {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  margin-top: var(--s-1);
+  gap: var(--s-1) var(--s-3);
+  margin-top: var(--s-2);
 }
 .crow .labels {
-  display: inline-flex;
-  gap: 4px;
-  margin-left: var(--s-2);
-  vertical-align: 1px;
+  display: flex;
+  gap: var(--s-3);
 }
-/* A one-line row: the subject, then the snippet taking what is left, then the labels at the end (idea 96). */
-.crow:not(.two) .what {
+/* Beside a mail, the labels are dots at the end of the subject's line. */
+.crow.two .labels {
+  flex: none;
+  gap: var(--s-1);
+  align-items: center;
+}
+/* Two labels beside a sign-in code: dots, as half a word says nothing. */
+.crow .labels:has(> .code) .label-chip:is(:has(+ .label-chip), .label-chip + .label-chip):not(.rest) .name,
+.crow.two .label-chip:not(.rest) .name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+/* The subject, then the snippet taking what is left, then the labels at the end (idea 96). */
+.crow .what {
   display: flex;
   align-items: center;
 }
-.crow:not(.two) .what > .subject {
+.crow .what > .subject {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -1368,24 +1384,46 @@ button.primary kbd {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* One column of labels, as wide on every row, so every snippet stops at the same place. */
+.list-pane.labelled .crow:not(.two) .what {
+  padding-right: 184px;
+}
 .crow:not(.two) .what > .labels {
   flex: none;
   margin-left: auto;
   padding-left: var(--s-3);
 }
+.list-pane.labelled .crow:not(.two) .what > .labels {
+  position: absolute;
+  right: 0;
+  width: 160px;
+  padding-left: 0;
+}
+.crow.two .what > .labels {
+  margin-left: auto;
+  padding-left: var(--s-2);
+}
+/* A label: its colour as a dot, its name in the quiet grey. */
 .label-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 0 7px 0 6px;
-  border-radius: var(--r-sm);
-  /* The label's own colour, tinted: readable on light and dark alike. */
-  background: color-mix(in srgb, var(--label, var(--fg-2)) 11%, transparent);
-  color: color-mix(in srgb, var(--label, var(--fg-2)) 60%, var(--fg-0));
-  font-size: var(--t-xs);
-  font-weight: 500;
+  gap: 6px;
+  min-width: 0;
+  color: var(--fg-2);
+  font-size: var(--t-sm);
+  font-weight: 400;
   line-height: 18px;
   white-space: nowrap;
+}
+.label-chip .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.label-chip.rest {
+  flex: none;
+}
+.label-chip.rest::before {
+  display: none;
 }
 .label-chip::before,
 .label-dot {
@@ -1410,6 +1448,7 @@ button.primary kbd {
 }
 .crow .glyphs {
   display: flex;
+  justify-content: flex-end;
   align-items: center;
   gap: var(--s-1);
   flex: none;
@@ -1476,6 +1515,13 @@ button.primary kbd {
   gap: 4px;
   color: var(--accent);
 }
+/* Wide enough for "11:28 PM" and for a clip and a star, so times and glyphs keep their columns. */
+.crow:not(.two) .glyphs {
+  min-width: 30px;
+}
+.crow:not(.two) .date {
+  min-width: 56px;
+}
 .crow .date {
   flex: none;
   min-width: 44px;
@@ -1517,11 +1563,6 @@ button.primary kbd {
   .crow:hover:has(.row-quick) .date {
     visibility: hidden;
   }
-  /* The words fade out under the buttons rather than stop mid-letter (idea 101). */
-  .crow:hover:has(.row-quick) .what {
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 88px), transparent calc(100% - 40px));
-    mask-image: linear-gradient(to right, #000 calc(100% - 88px), transparent calc(100% - 40px));
-  }
 }
 
 /* MARK: Sync button and toasts (§3) */
@@ -1532,17 +1573,16 @@ button.primary kbd {
   position: relative;
   display: flex;
   align-items: center;
-  padding: 0 var(--s-2);
 }
 .sync-button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   height: 28px;
-  padding: 0 9px 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--bg-0);
+  padding: 0 var(--s-2);
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
   color: var(--fg-1);
   font-size: var(--t-sm);
   white-space: nowrap;
@@ -1552,7 +1592,7 @@ button.primary kbd {
   color: var(--fg-0);
 }
 .sync-button .sync-label {
-  font-weight: 600;
+  font-weight: 500;
 }
 .sync-box .dot {
   flex: none;
@@ -2022,16 +2062,15 @@ button.primary kbd {
   }
 }
 /* New mail: the one raised control in the rail, a card on the rail's tone. */
-/* The sidebar's head: its toggle and New mail, as high as the list's head, with the same line under it. */
+/* The sidebar's head: its toggle and New mail, as high as the list's head. */
 .side-head {
   flex: none;
   display: flex;
   align-items: center;
   gap: var(--s-1);
   height: var(--head-h);
-  margin: 0 calc(-1 * var(--s-2)) var(--s-3);
+  margin: 0 calc(-1 * var(--s-2)) var(--s-2);
   padding: 0 var(--s-2);
-  border-bottom: 1px solid var(--line);
 }
 .side-head .rail-compose {
   flex: 1;
@@ -2046,9 +2085,9 @@ button.primary kbd {
   flex: none;
   padding: 0 var(--s-2) 0 10px;
   margin-bottom: var(--s-3);
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--r-md);
-  background: var(--bg-0);
+  background: var(--card);
   color: var(--fg-0);
   font-size: var(--t-md);
   font-weight: 500;
@@ -2056,14 +2095,10 @@ button.primary kbd {
   box-shadow: var(--raise);
 }
 .rail-compose:hover {
-  border-color: var(--line-strong);
+  background: var(--bg-0);
 }
 .rail-compose svg {
   color: var(--accent);
-}
-/* Boxed like every other key hint (idea 102). */
-.rail-compose kbd {
-  margin-left: auto;
 }
 .rail-group {
   display: flex;
@@ -2125,7 +2160,7 @@ button.primary kbd {
 }
 .rail-compose:focus-visible {
   background: var(--bg-0);
-  border-color: var(--line-strong);
+  box-shadow: 0 0 0 1px var(--line-strong);
 }
 .rail .rail-item.active:focus-visible {
   background: var(--bg-3);
@@ -2202,23 +2237,22 @@ button.primary kbd {
 .rail-head {
   gap: 9px;
 }
-/* Inside an account, "Labels" and "More" start where the folder names do. */
+/* One account has no picture beside its name, and "Folders", "Labels" and "More" have none either: they start where
+   every other name does. */
+.rail-head:not(:has(.account-avatar)),
 .rail-sub {
-  margin-top: var(--s-1);
   padding-left: 35px;
 }
+.rail-sub {
+  margin-top: var(--s-2);
+}
+/* "More": the server's other special folders (Junk, Trash, All Mail…), a row at the end of the account, folded by
+   default. */
 .rail-sub.more {
-  padding-left: 1px;
-}
-.rail-sub.more > svg:first-child {
-  flex: none;
-  margin-right: 0;
-}
-/* "More": the server's other special folders (Junk, Trash, All Mail…), a heading like Folders and Labels at the end
-   of the account, folded by default, with how many it holds while folded. */
-.rail-sub .rail-sub-count {
+  height: 30px;
+  color: var(--fg-1);
+  font-size: var(--t-md);
   font-weight: 400;
-  color: var(--fg-2);
 }
 /* The places between New mail and the foot scroll on their own, with a thin bar that shows under the pointer. A
    stable gutter keeps the rows from shifting when it does; the negative margin gives that gutter the rail's
@@ -2387,10 +2421,13 @@ button.primary kbd {
   min-width: 0;
   background: var(--bg-0);
 }
+/* One column of text, 640 px, with a margin on its left where the pictures and icons hang: the subject, what is asked,
+   the names, the words and the reply all start on the same edge. */
 .conversation {
-  max-width: 860px;
+  --gutter: 52px;
+  max-width: calc(640px + var(--gutter) + var(--s-3) + var(--s-6));
   margin: 0 auto;
-  padding: 0 var(--s-6) var(--s-6);
+  padding: 0 var(--s-6) var(--s-6) calc(var(--gutter) + var(--s-3));
   user-select: text;
   display: flex;
   flex-direction: column;
@@ -2419,7 +2456,7 @@ button.primary kbd {
   display: flex;
   align-items: flex-start;
   gap: var(--s-4);
-  padding: var(--s-5) 0 var(--s-5);
+  padding: var(--s-5) 0 var(--s-4);
 }
 .conversation-head .title {
   flex: 1;
@@ -2429,16 +2466,16 @@ button.primary kbd {
   margin: 0;
   font-size: var(--t-head);
   line-height: 30px;
-  font-weight: 650;
-  letter-spacing: -0.018em;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   text-wrap: balance;
 }
 .conversation-head .people {
   display: flex;
   align-items: center;
-  gap: var(--s-2);
+  gap: 14px;
   min-width: 0;
-  margin-top: 10px;
+  margin-top: var(--s-2);
   color: var(--fg-2);
   font-size: var(--t-sm);
 }
@@ -2453,31 +2490,8 @@ button.primary kbd {
   flex-wrap: nowrap;
   margin-top: 0;
 }
-.conversation-head .stack {
-  flex: none;
-  display: inline-flex;
-}
-/* Each a little larger, the first on top, with a ring in the page's colour between them (idea 29), so the
-   initials stay readable where they overlap. */
-.conversation-head .stack .avatar {
-  position: relative;
-  width: 22px;
-  height: 22px;
-  font-size: calc(var(--t-xs) - 2px);
-  box-shadow: 0 0 0 2px var(--bg-0);
-}
-.conversation-head .stack .avatar:nth-child(1) {
-  z-index: 3;
-}
-.conversation-head .stack .avatar:nth-child(2) {
-  z-index: 2;
-}
-.conversation-head .stack .avatar + .avatar {
-  margin-left: -4px;
-}
-/* What Tern blocked, how long the mail is and how to leave its list: icons that each show only when they apply
-   and say more on hover. Then Done, the menu and close. */
-/* The mail's head: back, the subject once it has scrolled away, the tools. It stays at the top of the pane. */
+/* The mail's head: back, the subject once it has scrolled away, the tools (what Tern blocked when it did, the
+   companion, Done, the menu). It stays at the top of the pane, and draws its line once mail runs under it. */
 .conv-head {
   position: sticky;
   top: 0;
@@ -2489,7 +2503,11 @@ button.primary kbd {
   height: var(--head-h);
   padding: 0 var(--s-3) 0 var(--s-4);
   background: var(--bg-0);
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid transparent;
+  transition: border-color var(--d-base) var(--ease);
+}
+.conv-head.over {
+  border-color: var(--line);
 }
 /* Rightmost unless the companion has its own column beside it: room for the window's buttons (Windows). */
 .app:not(.with-companion) .conv-head {
@@ -2577,34 +2595,18 @@ span.tool {
   color: var(--ok);
 }
 .tool.on {
-  background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--fg-0);
 }
 .tool.safe:hover {
   background: var(--ok-soft);
   color: var(--ok);
 }
-.tools .vsep {
-  width: 1px;
-  height: 18px;
-  margin: 0 6px;
-  background: var(--bg-3);
-}
-.tools button.primary {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  height: 30px;
-  padding: 0 var(--s-3);
-  border: 0;
+.tool.done {
+  gap: 6px;
+  padding: 0 10px;
+  color: var(--fg-0);
+  font-size: var(--t-md);
   font-weight: 500;
-}
-.tools button.primary kbd {
-  display: none;
-}
-.tools button.primary:hover kbd,
-.tools button.primary:focus-visible kbd {
-  display: inline-grid;
 }
 /* The words for an icon, on hover or keyboard focus. */
 .tools [data-tip]::after {
@@ -2725,22 +2727,13 @@ span.tool {
   display: flex;
   align-items: center;
   gap: var(--s-3);
-  margin: calc(-1 * var(--s-2)) 0 var(--s-5);
+  margin: 0 0 var(--s-4) -40px;
 }
-.stage-msg .byline .avatar {
-  width: 40px;
-  height: 40px;
-  font-size: var(--t-md);
+.stage-msg .who {
+  flex: 1;
 }
 .stage-msg .who {
   min-width: 0;
-}
-.stage-msg .line {
-  font-size: var(--t-read);
-}
-.stage-msg .detail {
-  display: block;
-  margin-top: 1px;
 }
 .stage-msg .plain {
   font-size: calc(var(--t-read) + 1px);
@@ -2755,71 +2748,46 @@ span.tool {
 }
 
 /* Every earlier message, one line each on a soft panel above the stage; all there, none folded away. */
-/* The brief (§4.2, canvas "Tern summary directions" A + C): one soft card under the subject with what came since you
-   last read, the AI's sentence when asked, and what was found, each with what to do about it. */
+/* The brief (§4.2, canvases "Tern summary directions" and "Tern quieter screens"): what came since you last read, the
+   AI's sentence when asked, and what was found, as plain lines on one soft ground. The words keep the text's edge. */
 .brief {
   display: flex;
   flex-direction: column;
-  gap: var(--s-2);
-  margin-bottom: var(--s-3);
-  padding: var(--s-3) var(--s-4);
+  margin: 0 calc(-1 * var(--s-4)) var(--s-3) calc(-1 * var(--gutter));
+  padding: 6px var(--s-4) 6px var(--gutter);
   border-radius: var(--r-lg);
   background: var(--soft);
   font-size: var(--t-md);
 }
 /* Nothing found and nothing new: only the AI button, as quiet as a line. */
 .brief.bare {
-  padding: 0;
   background: none;
+  padding-top: 0;
+  padding-bottom: 0;
 }
 .brief-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s-2);
-  min-height: 24px;
+  min-height: 36px;
   color: var(--fg-1);
 }
 .brief-head .spacer {
   flex: 1;
 }
+.brief.bare .spacer {
+  display: none;
+}
 .brief-head .since strong {
-  color: var(--accent);
+  color: var(--fg-0);
   font-weight: 600;
 }
 .brief-head .since .link {
-  margin-left: var(--s-2);
+  margin-left: var(--s-3);
   font-size: inherit;
   color: var(--accent);
   font-weight: 500;
-}
-/* The day and the place, beside the first line (idea 88): a click snoozes till then or opens the map. */
-.brief-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-  height: 26px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--bg-0);
-  color: var(--fg-1);
-  font-size: var(--t-sm);
-  white-space: nowrap;
-}
-.brief-chip span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.brief-chip svg {
-  flex: none;
-  color: var(--fg-2);
-}
-.brief-chip:hover {
-  background: var(--soft-hover);
-  color: var(--fg-0);
 }
 .brief .ai-by {
   display: inline-flex;
@@ -2833,8 +2801,7 @@ span.tool {
   color: var(--fg-1);
 }
 .brief-line {
-  margin: 0;
-  max-width: 680px;
+  margin: 2px 0 6px;
   font-size: var(--t-read);
   line-height: 1.55;
   color: var(--fg-0);
@@ -2846,30 +2813,21 @@ span.tool {
 .brief-rows {
   display: flex;
   flex-direction: column;
-  gap: var(--s-1);
 }
 .brief-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--s-3);
+  gap: var(--s-4);
   min-height: 36px;
-  padding: var(--s-1) var(--s-1) var(--s-1) var(--s-2);
-  border-radius: var(--r-md);
-  background: var(--bg-0);
 }
-/* Quiet words, not pills (idea 31): the text and its buttons lead. "Asked of you" keeps a warm tone. */
 .brief-row .tag {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 112px;
+  position: absolute;
+  left: -40px;
+  display: grid;
+  place-items: center;
+  width: 28px;
   color: var(--fg-2);
-  font-size: var(--t-sm);
-  font-weight: 500;
-}
-.brief-row .tag.ask {
-  color: var(--warn-fg);
 }
 .brief-row .text {
   flex: 1;
@@ -2878,36 +2836,30 @@ span.tool {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.brief-row .said {
+  margin-right: var(--s-2);
+  color: var(--fg-2);
+}
 .brief-row .do {
   display: flex;
   flex: none;
-  gap: var(--s-1);
+  gap: var(--s-4);
 }
-.brief-row .do button.link {
+.brief-row .do button {
   height: 28px;
-  padding: 0 var(--s-1);
+  padding: 0;
   border: 0;
   background: none;
-  color: var(--accent);
-  font-size: var(--t-sm);
-  font-weight: 500;
+  color: var(--fg-1);
 }
-.brief-row .do button:not(.link) {
-  height: 28px;
-  padding: 0 var(--s-2);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--card);
+.brief-row .do button:hover {
   color: var(--fg-0);
-  font-size: var(--t-sm);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
-.brief-row .do button:not(.link):hover {
-  background: var(--bg-2);
-}
-.brief-row .do button.primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-fg);
+.brief-row .do button.main {
+  color: var(--accent);
+  font-weight: 500;
 }
 /* Under the subject, once a task was made from it. */
 .in-todoist {
@@ -2924,11 +2876,8 @@ span.tool {
 }
 /* The older read lines of a long conversation, behind one line that brings them out. */
 .tucked {
-  display: flex;
-  align-items: center;
-  gap: var(--s-3);
-  width: 100%;
-  padding: var(--s-2) 10px;
+  margin-left: calc(-1 * var(--s-2));
+  padding: var(--s-2);
   border: none;
   border-radius: var(--r-md);
   background: none;
@@ -2939,11 +2888,6 @@ span.tool {
 .tucked:hover {
   background: var(--soft-hover);
   color: var(--fg-1);
-}
-.tucked .rule {
-  flex: 1;
-  height: 1px;
-  background: var(--line-strong);
 }
 /* What waits behind "Earlier in this conversation": a quiet line per message, who, their own words, when. */
 .tucked-lines {
@@ -2957,9 +2901,10 @@ span.tool {
   display: flex;
   align-items: baseline;
   gap: var(--s-2);
-  width: 100%;
+  width: calc(100% + 2 * var(--s-2));
   min-width: 0;
-  padding: 3px 10px;
+  margin: 0 calc(-1 * var(--s-2));
+  padding: 3px var(--s-2);
   border: none;
   border-radius: var(--r-sm);
   background: none;
@@ -2999,11 +2944,7 @@ span.tool {
   flex: none;
   font-variant-numeric: tabular-nums;
 }
-.tucked-lines .more button {
-  justify-content: center;
-  color: var(--fg-2);
-}
-/* The thread on the page itself, a heading over each day (canvas "Tern thread directions", A, 2026-10-30). */
+/* The thread on the page itself, a word over each day when it ran over several. */
 .history {
   display: flex;
   flex-direction: column;
@@ -3011,27 +2952,21 @@ span.tool {
 .history .day {
   display: flex;
   align-items: center;
-  gap: 10px;
   margin: var(--s-4) 0 var(--s-1);
-  padding: 0 10px;
   font-size: var(--t-sm);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--fg-2);
 }
 .history .day:first-child {
   margin-top: var(--s-1);
 }
-.history .day::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--line);
-}
 .card.row > header {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: var(--s-2) 10px;
+  gap: var(--s-3);
+  /* The picture hangs in the margin, 28 px wide with 12 beside it, so the name is on the text's edge. */
+  margin: 0 calc(-1 * var(--s-3)) 0 -50px;
+  padding: 7px var(--s-3) 7px 10px;
   border-radius: 10px;
   cursor: default;
   transition: background var(--d-fast) var(--ease);
@@ -3039,6 +2974,7 @@ span.tool {
 .card.row > header .avatar {
   width: 24px;
   height: 24px;
+  margin: 0 2px;
   font-size: calc(var(--t-xs) - 2px);
 }
 .card.row > header .line {
@@ -3070,6 +3006,9 @@ span.tool {
 .card.row.focused:not(.open) > header {
   background: var(--soft-hover);
 }
+.card.row:not(.open, .unread) .line strong {
+  font-weight: 400;
+}
 /* Their lines speak up; yours step back, with "↳" in place of your own avatar. */
 .card.row:not(.open) .snippet {
   color: var(--fg-1);
@@ -3080,137 +3019,92 @@ span.tool {
   color: var(--fg-2);
 }
 .card.row > header .own {
-  width: 24px;
+  width: 28px;
   flex: none;
   text-align: center;
   color: var(--fg-2);
   font-size: var(--t-sm);
 }
-/* A message open in place, and the newest, is a card on the page. */
+/* A message open in place, and the newest: on the page like the rest, told apart by its picture and by space. */
 .card.row.open {
-  margin: var(--s-2) 0;
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  background: var(--card);
-}
-.card.row.open > header {
-  padding: var(--s-3) var(--s-4) var(--s-2);
+  margin: 6px 0 var(--s-4);
 }
 .card.row.open > header:hover {
   background: none;
 }
+.card.row.open:not(.newest) > header:hover {
+  background: var(--soft-hover);
+}
 .card.row.open > header .avatar {
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
+  margin: 0;
   font-size: var(--t-xs);
 }
-.card.row.open .avatar {
-  box-shadow: none;
-}
-.card.row.mine.open .avatar {
-  box-shadow:
-    0 0 0 2px var(--card),
-    0 0 0 3.5px var(--accent);
-}
 .card.row .body {
-  padding: 2px var(--s-5) var(--s-4) 58px;
-}
-/* The newest message is the page you came to read, not a box on it (idea 90): a hairline above it, where no day's
-   heading already draws one, and the mail on the page's own ground. Earlier ones opened in place keep their card. */
-.card.row.open.newest {
-  border-color: transparent;
-  border-top-color: var(--line);
-  border-radius: 0;
-  background: none;
-}
-.history .day + .card.row.open.newest {
-  border-top-color: transparent;
-}
-.card.row.mine.open.newest .avatar {
-  box-shadow:
-    0 0 0 2px var(--bg-0),
-    0 0 0 3.5px var(--accent);
+  padding: 2px 0 0;
 }
 
-/* Answering, right under the newest message (canvas "Tern thread directions", C's panel): suggested replies when
-   AI is on, then a field-like Reply, with Reply all and Forward beside it. Their keys show on hover; R always. */
+/* Answering, at the foot of the pane: suggested replies when AI is on, then one field with Reply all and Forward in
+   it. Their keys are in their tooltips. */
 .reply-end {
   position: sticky;
-  bottom: var(--s-4);
+  bottom: var(--s-5);
   z-index: 2;
   display: flex;
   flex-direction: column;
   gap: var(--s-3);
   margin-top: auto;
-  padding: var(--s-3);
-  border-radius: var(--r-lg);
-  background: var(--soft);
-  /* The page's ground around it, so the mail scrolling under it doesn't show at its edges. */
-  box-shadow: 0 0 0 var(--s-4) var(--bg-0);
+  background: var(--bg-0);
+  /* The page's ground around it, so the mail scrolling under it doesn't show at its edges; further out on the
+     left, where a designed mail's frame reaches into the gutter. */
+  box-shadow: 0 0 0 var(--s-5) var(--bg-0), calc(var(--s-4) * -1) 0 0 var(--s-5) var(--bg-0);
 }
-/* The least room between the mail and the bar, where it sits right after it. */
+/* The least room between the mail and the field, where it sits right after it. */
 .conversation > :has(+ .reply-end) {
-  margin-bottom: var(--s-1);
-}
-.conversation > :has(+ .reply-end.stage) {
   margin-bottom: var(--s-5);
 }
 .reply-end .end {
   display: flex;
   align-items: center;
-  gap: var(--s-1);
+  height: 44px;
+  box-sizing: border-box;
+  padding-right: var(--s-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  background: var(--card);
+  transition: border-color var(--d-fast) var(--ease);
+}
+.reply-end .end:hover {
+  border-color: var(--fg-2);
 }
 .reply-end .start {
   flex: 1;
   min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  height: 40px;
-  padding: 0 var(--s-2) 0 var(--s-3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-md);
-  background: var(--card);
+  height: 100%;
+  padding: 0 var(--s-4);
+  border: 0;
+  background: none;
   color: var(--fg-2);
   font-size: var(--t-md);
   text-align: left;
   cursor: text;
-  transition: border-color var(--d-fast) var(--ease);
-}
-.reply-end .start:hover {
-  border-color: var(--fg-2);
-}
-.reply-end .start kbd {
-  display: inline-grid;
-  margin-left: auto;
 }
 .reply-end .start span {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .reply-end button.link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 10px;
-  border-radius: 999px;
-  font-size: var(--t-sm);
-  font-weight: 500;
+  font-size: var(--t-md);
+  padding: 6px var(--s-2);
+  border-radius: var(--r-md);
   white-space: nowrap;
 }
 .reply-end button.link:hover {
-  background: var(--bg-3);
+  background: var(--bg-2);
   color: var(--fg-0);
-}
-.reply-end kbd {
-  display: none;
-  border: 0;
-  background: var(--bg-3);
-}
-.reply-end button:hover kbd,
-.reply-end button:focus-visible kbd {
-  display: inline-grid;
 }
 .loading {
   color: var(--fg-2);
@@ -3287,8 +3181,9 @@ span.tool {
 }
 /* Designed mail sits straight on the page, rounded, with no well or shadow around it. */
 .html-body.framed {
-  max-width: 680px;
-  margin: 0 auto;
+  /* Into the margin: a newsletter is up to 680 px wide and has an edge of its own. */
+  width: calc(100% + 40px);
+  margin: 0 0 0 -40px;
   border-radius: var(--r-lg);
   /* Designed mail draws its own background; this only shows while it loads. */
   background: var(--bg-0);
@@ -3298,6 +3193,9 @@ span.tool {
   pointer-events: none;
 }
 /* The off-screen staging slot parses, darkens and measures the next mail at its exact target width before swap. */
+.html-body.staging.framed {
+  right: auto;
+}
 .html-body.staging {
   position: absolute;
   top: 0;
@@ -3414,101 +3312,88 @@ button.fold {
   font-size: var(--t-sm);
   color: var(--danger);
 }
-/* A received file: a picture of it or a badge of its type, its name and size, and Save. */
+/* A file's kind: its name on a tint of its colour, so a list of files isn't a wall of red and green. */
+.badge.kind-tone,
+.kind-tone {
+  --tone: var(--file-other);
+  background: color-mix(in srgb, var(--tone) 12%, var(--bg-0));
+  color: color-mix(in srgb, var(--tone) 70%, var(--fg-0));
+}
+.kind-tone.pdf { --tone: var(--file-pdf); }
+.kind-tone.doc { --tone: var(--file-doc); }
+.kind-tone.sheet { --tone: var(--file-sheet); }
+.kind-tone.slides { --tone: var(--file-slides); }
+.kind-tone.image { --tone: var(--file-image); }
+/* A received file, in a line with the others: its kind or a picture of it, its name, and Save under the pointer. */
 .file-card {
-  display: flex;
-  align-items: stretch;
-  border-radius: var(--r-lg);
-  background: var(--soft);
-  transition: background var(--d-fast) var(--ease);
+  display: inline-flex;
+  align-items: center;
   min-width: 0;
-  max-width: 320px;
+  max-width: 100%;
 }
 .file-card button {
   border: 0;
   background: none;
-  color: inherit;
   font: inherit;
   cursor: pointer;
 }
 .file-card .open {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px var(--s-2) 6px 6px;
+  gap: var(--s-2);
   min-width: 0;
+  padding: 0;
+  color: var(--fg-1);
+  font-size: var(--t-sm);
   text-align: left;
 }
 .file-card .badge,
 .file-card .thumb {
   flex: none;
-  width: 36px;
-  height: 40px;
-  border-radius: var(--r-sm);
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
 }
 .file-card .thumb {
-  width: 40px;
   object-fit: cover;
 }
-/* A message's files in even columns, every card the same size, so the names and Save line up. */
 .attachments:has(> .file-card) {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-}
-.attachments > .file-card {
-  max-width: none;
-}
-.attachments > .file-card .open {
-  flex: 1;
+  gap: var(--s-2) var(--s-1);
+  margin-top: var(--s-4);
 }
 .file-card .badge {
   display: grid;
   place-items: center;
-  font-size: 10px;
+  padding: 0;
+  font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.02em;
-  color: #fff;
-  background: var(--file-other);
-}
-.file-card .badge.pdf { background: var(--file-pdf); }
-.file-card .badge.doc { background: var(--file-doc); }
-.file-card .badge.sheet { background: var(--file-sheet); }
-.file-card .badge.slides { background: var(--file-slides); }
-.file-card .badge.image { background: var(--file-image); }
-.file-card .meta {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
 }
 .file-card .name {
-  font-size: var(--t-md);
-  font-weight: 500;
-  color: var(--fg-0);
+  color: inherit;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.file-card .size {
-  font-size: var(--t-sm);
-  color: var(--fg-2);
-  font-variant-numeric: tabular-nums;
-}
-.file-card:hover {
-  background: var(--soft-hover);
-}
 .file-card .save {
-  padding: 0 var(--s-3);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 26px;
+  padding: 0;
   color: var(--fg-2);
+  opacity: 0;
 }
-.file-card .open:hover .name,
-.file-card .save:hover {
-  color: var(--accent);
-}
-.file-card .open:focus-visible,
+.file-card:hover .save,
 .file-card .save:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-  border-radius: var(--r-lg);
+  opacity: 1;
+}
+.file-card .open:hover,
+.file-card .save:hover {
+  color: var(--fg-0);
+}
+.file-card .open:hover .name {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .file-card.busy {
   opacity: 0.7;
@@ -3598,7 +3483,7 @@ button.fold {
   font-size: var(--t-md);
 }
 .command-bar li.active {
-  background: var(--accent-soft);
+  background: var(--bg-3);
 }
 /* A group's name: small capitals on the left, like the headings everywhere else (idea 99). Its own class: the
    settings' .group (a panel with a rule under it) once drew it centred over a line. */
@@ -3807,10 +3692,11 @@ button.fold {
   color: var(--fg-0);
 }
 /* A reply at the bottom of the conversation, in the page rather than over it. */
+/* Its box reaches a little past the column, so the words being written keep the edge of the words above. */
 .inline-reply {
-  max-width: 860px;
+  max-width: calc(640px + 64px + var(--s-6));
   margin: 0 auto var(--s-6);
-  padding: 0 var(--s-6);
+  padding: 0 var(--s-4) 0 48px;
 }
 .compose.inline {
   width: 100%;
@@ -5986,41 +5872,54 @@ body:has(.viewer) .window-buttons button {
   right: 0;
   top: calc(100% + 4px);
   z-index: 6;
-  min-width: 260px;
+  min-width: 230px;
   margin: 0;
-  padding: var(--s-1);
-  list-style: none;
-  background: var(--bg-1);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
+  padding: 6px;
+  background: var(--card);
+  border-radius: var(--r-lg);
   box-shadow: var(--shadow);
+}
+.action-menu .menu-line {
+  position: relative;
+}
+/* Space separates the groups, not lines. */
+.action-menu .menu-line.first {
+  margin-top: 9px;
 }
 .action-menu .menu-list button {
   display: flex;
   width: 100%;
+  height: 30px;
   border: 0;
   background: none;
   text-align: left;
+  white-space: nowrap;
   outline: none;
   align-items: center;
   justify-content: space-between;
-  gap: var(--s-4);
-  padding: 6px var(--s-2);
-  border-radius: var(--r-sm);
+  gap: var(--s-5);
+  padding: 0 10px;
+  border-radius: 6px;
   font-size: var(--t-md);
   cursor: default;
 }
-.action-menu .menu-list button.pointed {
-  background: var(--accent-soft);
+.action-menu .menu-list button.pointed,
+.action-menu .menu-list button[aria-expanded="true"] {
+  background: var(--bg-2);
+}
+.action-menu .menu-list button svg {
+  color: var(--fg-2);
 }
 .action-menu .menu-list button kbd {
   flex: none;
   white-space: nowrap;
 }
-.action-menu .menu-rule {
-  margin: var(--s-1) var(--s-2);
-  border: 0;
-  border-top: 1px solid var(--line);
+/* A submenu opens to the left of its line, as the menu hangs from the window's right edge, and grows upwards from
+   it, so it never leaves the window. */
+.action-menu .menu-list.sub {
+  top: auto;
+  bottom: -6px;
+  right: calc(100% + 2px);
 }
 
 /* A sender's card, on hover or click of their name. */
@@ -6531,7 +6430,7 @@ button.link.danger {
 .tide-sky {
   position: relative;
   flex: none;
-  height: 220px;
+  height: 200px;
   background: var(--z-sky);
   color: var(--fg-0);
   overflow: hidden;
@@ -6586,16 +6485,12 @@ button.link.danger {
   position: absolute;
   left: max(var(--s-6), 6vw);
   right: var(--s-6);
-  bottom: 64px;
+  bottom: 60px;
   display: flex;
   flex-direction: column;
   gap: var(--s-2);
 }
 .tide-words .kicker {
-  font-size: var(--t-sm);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--z-kicker);
 }
 .tide-sky.after-dark .tide-words .kicker {
@@ -6612,8 +6507,8 @@ button.link.danger {
 .tide-columns {
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--s-5);
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--s-6) clamp(32px, 4.5vw, 64px);
   align-content: start;
   padding: var(--s-6) max(var(--s-6), 6vw) var(--s-5);
 }
@@ -6625,113 +6520,99 @@ button.link.danger {
 .tide-columns section {
   display: flex;
   flex-direction: column;
-  gap: var(--s-2);
   min-width: 0;
 }
 .tide-columns h2 {
   display: flex;
   align-items: baseline;
   gap: var(--s-2);
-  margin: 0 0 var(--s-1);
-  font-size: var(--t-lg);
+  margin: 0 0 var(--s-2);
+  font-size: var(--t-rd);
   font-weight: 600;
 }
 .tide-columns h2.tide-sub {
-  margin-top: var(--s-4);
+  margin-top: 30px;
 }
 .tide-columns .count {
-  font-size: var(--t-md);
-  font-weight: 500;
+  font-size: var(--t-sm);
+  font-weight: 400;
   color: var(--fg-2);
 }
-.tide-columns .count.urgent {
-  color: var(--warn);
-  font-weight: 600;
-}
-.tide-card,
-.tide-read {
+/* Lines under a hairline, not cards: how long something waits is said in grey, as nothing here is an alarm. */
+.tide-line {
+  position: relative;
+  border-radius: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--s-1);
-  padding: var(--s-3) var(--s-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  background: var(--card);
+  gap: 2px;
+  padding: var(--s-3) 0;
+  border-width: 1px 0 0;
+  border-style: solid;
+  border-color: var(--line);
+  background: none;
   color: var(--fg-0);
   font: inherit;
   text-align: left;
-  transition: background var(--d-fast) var(--ease), border-color var(--d-fast) var(--ease);
 }
-.tide-card:hover,
-.tide-read:hover {
+/* The pointed line's ground reaches past the text, which stays where it is. */
+.tide-line::before {
+  content: "";
+  position: absolute;
+  inset: 0 calc(-1 * var(--s-3));
+  z-index: -1;
+  border-radius: var(--r-md);
   background: var(--bg-2);
-  border-color: var(--line-strong);
+  opacity: 0;
+  transition: opacity var(--d-fast) var(--ease);
 }
-.tide-card .who {
+.tide-line:hover::before {
+  opacity: 1;
+}
+.tide-columns {
+  isolation: isolate;
+}
+.tide-line .who {
   display: flex;
-  gap: var(--s-2);
+  align-items: baseline;
+  gap: var(--s-3);
   min-width: 0;
 }
-.tide-card .who strong {
-  flex: 1;
+.tide-line strong,
+.tide-line .what {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.tide-line strong {
+  flex: 1;
   font-weight: 600;
 }
-.tide-card .when {
+.tide-line .when {
   flex: none;
   font-size: var(--t-sm);
   color: var(--fg-2);
 }
-.tide-card .subject {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: var(--t-sm);
-  font-weight: 600;
-  color: var(--fg-0);
-}
-.tide-card .when.urgent {
-  color: var(--warn);
-}
-.tide-card .what {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  line-height: 1.5;
+.tide-line .what {
   color: var(--fg-1);
 }
-.tide-reads {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--s-2);
+.tide-line .words {
+  margin-left: 6px;
+  color: var(--fg-2);
 }
-.tide-read .title {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+.tide-line.read strong {
   font-family: "Source Serif 4", "Iowan Old Style", "Charter", Georgia, serif;
   font-size: var(--t-read);
-  font-weight: 600;
-  line-height: 1.3;
-}
-.tide-read .meta {
-  font-size: var(--t-sm);
-  color: var(--fg-2);
 }
 .tide-empty {
   margin: 0;
-  padding: var(--s-3) var(--s-4);
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--r-lg);
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--line);
   color: var(--fg-2);
 }
 .tide-more {
   align-self: flex-start;
+  padding: var(--s-3) 0;
 }
 .tide-foot {
   position: sticky;
@@ -6739,35 +6620,19 @@ button.link.danger {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--s-3);
-  padding: var(--s-3) max(var(--s-6), 6vw);
-  border-top: 1px solid var(--line);
+  gap: var(--s-5);
+  padding: var(--s-4) max(var(--s-6), 6vw) var(--s-5);
   background: var(--bg-0);
-  font-size: var(--t-sm);
   color: var(--fg-2);
 }
-.tide-foot button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  padding: var(--s-2) var(--s-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--card);
-  color: var(--fg-0);
-  font: inherit;
-  font-size: var(--t-md);
-}
 .tide-foot button.primary {
-  border-color: transparent;
+  height: 36px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--r-md);
   background: var(--accent);
   color: var(--accent-fg);
   font-weight: 600;
-}
-.tide-foot button.primary kbd {
-  border: none;
-  background: color-mix(in srgb, var(--accent-fg) 20%, transparent);
-  color: var(--accent-fg);
 }
 
 .day-deck {
@@ -7006,43 +6871,27 @@ button.link.danger {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.details h2 .keys {
-  margin-left: auto;
-  display: inline-flex;
-  gap: 2px;
-  text-transform: none;
-}
 .details .fact {
   display: flex;
   align-items: center;
-  gap: var(--s-3);
-  padding: var(--s-3);
-  font-size: var(--t-md);
+  gap: 10px;
+  min-height: 32px;
   line-height: 1.4;
 }
-.details .fact strong {
-  font-weight: 500;
+.details .fact svg {
+  flex: none;
+  color: var(--fg-2);
+}
+.companion .details .fact .what {
+  display: block;
 }
 .details .fact .kind {
-  font-size: var(--t-xs);
+  margin-left: 4px;
+  font-size: var(--t-sm);
   color: var(--fg-2);
 }
 .details .fact .code {
-  font: 500 var(--t-md) / 1.4 "JetBrains Mono", ui-monospace, monospace;
   user-select: all;
-}
-.details .fact .copy {
-  flex: none;
-  padding: 4px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--bg-0);
-  color: var(--fg-1);
-  font-size: var(--t-sm);
-}
-.details .fact .copy:hover {
-  border-color: var(--line-strong);
-  color: var(--fg-0);
 }
 .details .contents {
   display: flex;
@@ -7053,6 +6902,8 @@ button.link.danger {
   background: none;
   text-align: left;
   padding: 5px var(--s-2);
+  margin: 0 calc(-1 * var(--s-2));
+  border-radius: var(--r-md);
   font-size: var(--t-md);
   color: var(--fg-1);
 }
@@ -7172,12 +7023,6 @@ button.link.danger {
 .details .mark .remove:focus-visible {
   opacity: 1;
 }
-.details .nothing {
-  margin: 0;
-  font-size: var(--t-md);
-  line-height: 1.45;
-  color: var(--fg-2);
-}
 
 /* Over text selected in a message. */
 .selection-bar {
@@ -7241,7 +7086,6 @@ button.link.danger {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border-left: 1px solid var(--line);
   background: var(--bg-1);
   font-size: var(--t-md);
 }
@@ -7252,8 +7096,8 @@ button.link.danger {
   gap: var(--s-3);
 }
 .companion .avatar {
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   color: var(--accent-fg);
   display: grid;
@@ -7289,47 +7133,41 @@ button.link.danger {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: var(--s-5);
-  padding: var(--s-3) var(--s-4) var(--s-4);
+  gap: 22px;
+  padding: var(--s-2) var(--s-5) var(--s-5);
 }
-/* The person (ui.md §4.2b): a card on --bg-0, open or folded to one row. Someone waiting has an amber edge. */
+/* No cards here: headings and space do the grouping (canvas "Tern quieter screens", 3). */
+/* The person (ui.md §4.2b). */
 .companion .person {
   display: flex;
   flex-direction: column;
   gap: var(--s-3);
-  padding: var(--s-3);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  background: var(--bg-0);
 }
-.companion .person.waiting {
-  border-color: color-mix(in srgb, var(--warn) 55%, var(--line));
-}
-.companion .person-top,
-.companion .person.folded {
+.companion .person-top {
   display: flex;
   align-items: center;
-  gap: var(--s-2);
+  gap: var(--s-3);
 }
-.companion .person.folded {
-  flex-direction: row;
-  padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3);
-}
-.companion .person.folded .avatar {
-  width: 32px;
-  height: 32px;
-  font-size: var(--t-xs);
-}
-/* Write, open the card, close: three alike, quiet until pointed at. */
+/* Show the counts, close: quiet, the chevron only once the column is pointed at. */
 .companion .person-icons {
   display: flex;
   flex: none;
   gap: 2px;
 }
 .companion .person-icons .icon-button {
-  width: 30px;
-  height: 30px;
-  color: var(--fg-1);
+  width: 28px;
+  height: 28px;
+  color: var(--fg-2);
+}
+.companion .person-icons .icon-button:last-child {
+  margin-right: -6px;
+}
+.companion .person-icons .fold {
+  opacity: 0;
+}
+.companion .person:hover .fold,
+.companion .person-icons .fold:focus-visible {
+  opacity: 1;
 }
 .companion .person .who strong {
   display: flex;
@@ -7350,17 +7188,6 @@ button.link.danger {
 .companion .person .tag.new {
   background: var(--warn-soft);
   color: var(--warn-fg);
-}
-/* Where their mail goes, in front of the folded row's count: a word in its colour, no pill to crowd the line. */
-.companion .person .who .state {
-  color: var(--accent);
-  font-weight: 600;
-}
-.companion .person .state.other {
-  color: var(--fg-1);
-}
-.companion .person .state.blocked {
-  color: var(--danger);
 }
 .companion .person-sum {
   margin: 0;
@@ -7411,52 +7238,41 @@ button.link.danger {
   width: 100%;
   height: 8px;
 }
-/* Important, Other, Blocked: one control with the choice raised. */
-.companion .states {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: 3px;
-  border-radius: var(--r-md);
-  background: var(--bg-1);
-}
-.companion .states button,
-.companion .which button {
-  padding: 5px 0;
-  border: none;
-  border-radius: calc(var(--r-md) - 2px);
-  background: none;
-  color: var(--fg-1);
-  font-size: var(--t-sm);
-}
-.companion .states button[aria-pressed="true"],
-.companion .which button[aria-pressed="true"] {
-  background: var(--bg-0);
-  color: var(--fg-0);
-  font-weight: 600;
-  box-shadow: var(--raise);
-}
-.companion .person-do button.primary {
-  flex: 1;
-}
-.companion .person-do button.primary,
 .companion .decide button.primary {
-  justify-content: center;
   border-color: var(--accent);
   background: var(--accent);
   color: var(--accent-fg);
   font-weight: 600;
 }
-.companion .person-do button.primary:hover,
 .companion .decide button.primary:hover {
   filter: brightness(1.1);
   background: var(--accent);
 }
-/* In the card's column, a 100% basis would be the card's height. */
-.companion .person .person-do {
-  flex: none;
+/* Under the person's name: write to them, copy the address, and which split their mail goes to. */
+.companion .person-do {
+  display: flex;
+  align-items: center;
+  gap: 18px;
 }
-.companion .person-do button {
-  height: 32px;
+.companion .person-do > button:not(.dropdown) {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg-1);
+  white-space: nowrap;
+}
+.companion .person-do > button:not(.dropdown):hover {
+  color: var(--fg-0);
+}
+.companion .person-do > button.write {
+  color: var(--accent);
+  font-weight: 500;
+}
+.companion .person-do .dropdown {
+  margin: 0 -6px 0 auto;
+}
+.companion .person-do .dropdown:only-child {
+  margin-left: -6px;
 }
 /* What helps decide about someone waiting: a dot each, green for what speaks for them, amber for what doesn't. */
 .companion .signs {
@@ -7496,6 +7312,7 @@ button.link.danger {
   gap: var(--s-2);
 }
 .companion .decide button {
+  justify-content: center;
   display: flex;
   align-items: center;
   height: 40px;
@@ -7530,66 +7347,52 @@ button.link.danger {
 .companion .more-waiting .go {
   color: var(--accent);
 }
-/* Your note: a yellow card, kept only on this computer. */
-.companion .note {
-  gap: var(--s-1);
-  padding: var(--s-2) var(--s-3);
-  border: 1px solid color-mix(in srgb, var(--star) 45%, var(--line));
-  border-radius: var(--r-lg);
-  background: color-mix(in srgb, var(--star) 10%, var(--bg-0));
-}
-.companion .note label {
-  display: flex;
-  align-items: center;
-  gap: var(--s-1);
-  font-size: var(--t-sm);
-  font-weight: 600;
-  color: var(--warn-fg);
-}
-.companion .note label .quiet {
-  margin-left: auto;
-  font-weight: 400;
-}
+/* Your note: a yellow ground, kept only on this computer. */
 .companion .note textarea {
-  min-height: 3lh;
-  padding: 0;
+  margin: 0 calc(-1 * var(--s-3));
+  padding: var(--s-2) var(--s-3);
   border: none;
-  background: transparent;
+  border-radius: var(--r-md);
+  background: var(--mark-soft);
   color: var(--fg-0);
   font: inherit;
   line-height: 1.45;
-  resize: vertical;
+  resize: none;
+  field-sizing: content;
   user-select: text;
 }
 .companion .note textarea:focus {
   outline: none;
-}
-.companion .note:focus-within {
   box-shadow: 0 0 0 2px var(--focus-ring);
 }
-/* A plain + line (idea 28): a note is optional, so it doesn't compete with what you owe. */
-.companion .note-add {
+/* What can be added, at the foot of the column. */
+.companion-foot {
+  flex: none;
+  display: flex;
+  gap: 20px;
+  padding: var(--s-3) var(--s-5) 18px;
+}
+.companion-foot button {
   display: flex;
   align-items: center;
-  gap: var(--s-2);
-  height: 30px;
-  padding: 0 var(--s-3);
+  gap: 6px;
+  padding: 4px 0;
   border: 0;
-  border-radius: var(--r-md);
   background: none;
-  color: var(--fg-2);
-  font-size: var(--t-sm);
+  color: var(--fg-1);
 }
-.companion .note-add:hover {
-  color: var(--accent);
+.companion-foot button:hover {
+  color: var(--fg-0);
 }
 .companion .tidy {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 1px;
-  padding: var(--s-2) var(--s-3);
+  margin: 0 calc(-1 * var(--s-2));
+  padding: 6px var(--s-2);
   border: none;
+  border-radius: var(--r-md);
   background: none;
   text-align: left;
 }
@@ -7597,15 +7400,15 @@ button.link.danger {
   background: var(--bg-2);
 }
 .companion .tidy .name {
-  font-weight: 600;
+  font-weight: 500;
   color: var(--fg-0);
 }
-/* Tasks in Todoist (§4.2b): a ring and the title per task, then the row that adds one, which turns into the box. */
+/* Tasks in Todoist (§4.2b): a ring and the title per task, then the box that adds one. */
 .companion .task {
   display: flex;
   align-items: center;
-  gap: var(--s-2);
-  padding: var(--s-2) var(--s-3);
+  gap: var(--s-3);
+  min-height: 36px;
 }
 .companion .task .ring {
   display: grid;
@@ -7633,54 +7436,33 @@ button.link.danger {
 /* An ask or promise row's way into Todoist, or the task it already is. */
 .companion .pledge .plus-task {
   flex: none;
-  align-self: center;
-  padding: 2px var(--s-2);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--card);
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--fg-1);
-  font-size: var(--t-xs);
   white-space: nowrap;
 }
 .companion .pledge .plus-task:hover {
-  background: var(--bg-2);
+  color: var(--fg-0);
 }
 .companion .pledge .in-task {
   flex: none;
-  align-self: center;
-  font-size: var(--t-xs);
-  color: var(--accent);
+  font-size: var(--t-sm);
+  color: var(--fg-2);
   white-space: nowrap;
 }
 .companion .task .link {
   font-size: var(--t-sm);
 }
-.companion .task-add {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  padding: var(--s-2) var(--s-3);
-  border: none;
-  background: none;
-  color: var(--fg-1);
-  font-size: var(--t-sm);
-  text-align: left;
-}
-.companion .task-add span {
-  flex: 1;
-}
-.companion .task-add:hover {
-  background: var(--bg-2);
-}
-/* Over the card's own lines between rows. */
 .companion .rows .task-box {
   display: flex;
   flex-direction: column;
   gap: var(--s-2);
+  margin: var(--s-1) calc(-1 * var(--s-3)) 0;
   padding: var(--s-3);
-  border: 1px solid var(--accent);
   border-radius: var(--r-lg);
-  box-shadow: var(--shadow);
+  background: var(--card);
+  box-shadow: var(--raise);
 }
 .companion .task-box input,
 .companion .task-box textarea {
@@ -7783,41 +7565,34 @@ button.link.danger {
   align-items: center;
   gap: var(--s-2);
 }
-.companion .files-head .count {
-  margin-left: auto;
-  font-size: var(--t-xs);
-  color: var(--fg-2);
-}
-.companion .which {
-  display: flex;
-  margin-left: auto;
-  padding: 2px;
-  border-radius: var(--r-md);
-  background: var(--bg-2);
-  letter-spacing: 0;
-  text-transform: none;
-}
-.companion .which button {
-  padding: 2px var(--s-2);
-  font-size: var(--t-xs);
-}
+/* Words, the chosen one dark. */
+.companion .which,
 .companion .kinds {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s-1);
+  gap: 2px 14px;
+  padding: 0;
 }
+.companion .which {
+  margin-left: auto;
+}
+.companion .which button,
 .companion .kinds button {
-  padding: 2px var(--s-2);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--bg-0);
-  color: var(--fg-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg-2);
   font-size: var(--t-sm);
 }
+.companion .which button:hover,
+.companion .kinds button:hover,
+.companion .which button[aria-pressed="true"],
 .companion .kinds button[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-fg);
+  color: var(--fg-0);
+}
+.companion .which button[aria-pressed="true"],
+.companion .kinds button[aria-pressed="true"] {
+  font-weight: 500;
 }
 .companion .month {
   margin: var(--s-1) 0 0;
@@ -7832,69 +7607,33 @@ button.link.danger {
 .companion section {
   display: flex;
   flex-direction: column;
-  gap: var(--s-2);
+  gap: 6px;
 }
-.companion h2 {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
+.companion h2,
+.companion .note label {
   margin: 0;
   font-size: var(--t-sm);
-  font-weight: 600;
-  color: var(--fg-2);
-}
-.companion h2 .count {
-  margin-left: auto;
   font-weight: 500;
-  letter-spacing: 0;
+  color: var(--fg-2);
 }
 .companion .quiet {
   font-size: var(--t-sm);
   color: var(--fg-2);
 }
-.companion .found-here {
-  margin: 0;
-  font-size: var(--t-sm);
-  color: var(--fg-2);
-}
-/* A card holding rows: the facts, what is owed, the files. */
 .companion .rows,
 .details .facts {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  background: var(--bg-0);
-}
-.companion .rows > * + *,
-.details .facts > * + * {
-  border-top: 1px solid var(--line);
 }
 .companion .tile {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 24px;
+  height: 24px;
   flex: none;
-  border-radius: var(--r-md);
-  background: var(--bg-2);
-  color: var(--fg-1);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-.companion .tile.day {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  background: var(--accent-soft);
-  color: var(--accent);
-  text-transform: uppercase;
-}
-.companion .tile.day strong {
-  font-size: 18px;
-  line-height: 20px;
+  border-radius: 6px;
+  font-size: 9px;
+  font-weight: 700;
 }
 .companion .what {
   flex: 1;
@@ -7904,76 +7643,44 @@ button.link.danger {
   align-items: flex-start;
   gap: 1px;
 }
-.companion .what button.link {
+.companion .rows button.link,
+.details button.link {
+  flex: none;
   padding: 0;
-  font-size: var(--t-sm);
+  font-size: var(--t-md);
   color: var(--accent);
+  font-weight: 500;
 }
-.companion .what button.link:hover {
+.companion .rows button.link:hover,
+.details button.link:hover {
   text-decoration: underline;
 }
-/* Under the person's name: write to them, copy the address, and which split their mail goes to. */
-.companion .person-do {
-  flex: 1 0 100%;
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-}
-.companion .person-do button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-1);
-  white-space: nowrap;
-  padding: 3px var(--s-2);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--bg-0);
-  color: var(--fg-0);
-  font-size: var(--t-sm);
-}
-.companion .person-do button:hover {
-  background: var(--bg-2);
-}
 /* Recent with them: each row opens its conversation; the last finds all their mail. */
-.companion .recent {
+.companion .recent,
+.companion .file {
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
-  padding: var(--s-2) var(--s-3);
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  margin: 0 calc(-1 * var(--s-2));
+  padding: 0 var(--s-2);
   border: none;
-  border-radius: 0;
+  border-radius: var(--r-md);
   background: none;
   color: var(--fg-0);
   font: inherit;
   text-align: left;
 }
-.companion .recent:first-child {
-  border-top-left-radius: var(--r-lg);
-  border-top-right-radius: var(--r-lg);
+.companion .file {
+  min-height: 36px;
 }
-.companion .recent:last-child {
-  border-bottom-left-radius: var(--r-lg);
-  border-bottom-right-radius: var(--r-lg);
-}
-.companion .recent:hover {
+.companion .recent:hover,
+.companion .file:hover {
   background: var(--bg-2);
 }
-.companion .recent:focus-visible {
+.companion .recent:focus-visible,
+.companion .file:focus-visible {
   outline-offset: -2px;
-}
-.companion .recent .line {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  min-width: 0;
-}
-.companion .recent .dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-  flex: none;
 }
 .companion .recent .subject {
   flex: 1;
@@ -7985,25 +7692,19 @@ button.link.danger {
 .companion .recent.unread .subject {
   font-weight: 600;
 }
-.companion .recent .snippet {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
 .companion .recent.all {
-  font-size: var(--t-sm);
-  color: var(--accent);
+  color: var(--fg-1);
 }
 .companion .pledge {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--s-3);
-  padding: var(--s-3);
+  padding: 5px 0;
 }
 .companion .pledge input {
-  width: 18px;
-  height: 18px;
-  margin: 0;
+  width: 16px;
+  height: 16px;
+  margin: 1px 0 0;
   flex: none;
   accent-color: var(--accent);
 }
@@ -8020,7 +7721,6 @@ button.link.danger {
   background: none;
   color: var(--fg-0);
   font: inherit;
-  font-weight: 500;
   text-align: left;
   line-height: 1.45;
 }
@@ -8034,58 +7734,14 @@ button.link.danger {
 }
 .companion .pledge .due {
   flex: none;
-  padding: 2px 6px;
-  border-radius: var(--r-sm);
-  background: color-mix(in srgb, var(--warn) 18%, transparent);
   color: var(--warn-fg);
-  font-size: var(--t-xs);
-  font-weight: 600;
 }
 .companion .pledge.done .due {
   display: none;
 }
-.companion .file {
-  display: flex;
-  align-items: center;
-  gap: var(--s-3);
-  padding: var(--s-2) var(--s-3);
-  border: none;
-  border-radius: 0;
-  background: none;
-  color: var(--fg-0);
-  font: inherit;
-  text-align: left;
-}
-.companion .file:first-child {
-  border-top-left-radius: var(--r-lg);
-  border-top-right-radius: var(--r-lg);
-}
-.companion .file:last-child {
-  border-bottom-left-radius: var(--r-lg);
-  border-bottom-right-radius: var(--r-lg);
-}
-.companion .file:hover {
-  background: var(--soft);
-}
-.companion .file .tile {
-  width: 32px;
-  height: 32px;
-}
-.companion .tile.pdf {
-  background: color-mix(in srgb, var(--danger) 14%, transparent);
-  color: var(--danger);
-}
-.companion .tile.sheet {
-  background: color-mix(in srgb, var(--ok) 16%, transparent);
-  color: var(--ok);
-}
-.companion .tile.doc,
-.companion .tile.image {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
 .companion .file .name {
-  max-width: 100%;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -8147,18 +7803,7 @@ button.link.danger {
   display: flex;
   flex-direction: column;
   gap: var(--s-2);
-  padding: var(--s-3) var(--s-4) var(--s-4);
-  border-top: 1px solid var(--line);
-}
-.ask-dock.off {
-  font-size: var(--t-sm);
-  color: var(--fg-2);
-  line-height: 1.45;
-}
-.ask-dock.off button.link {
-  padding: 0;
-  font-size: inherit;
-  color: var(--accent);
+  padding: 0 var(--s-5) var(--s-5);
 }
 .ask-dock .ask-box {
   display: flex;
@@ -9447,17 +9092,18 @@ button.link.danger {
 
 /* Folders and labels nested by name (ui.md 3.x Sidebar): each level 14 px further in, a chevron before a parent. */
 .rail-tree-row {
-  display: flex;
-  align-items: center;
+  position: relative;
   padding-left: calc(var(--depth) * 14px);
 }
+/* A folder that holds others folds at its end, so its own name stays on the sidebar's one edge. */
 .rail-tree-row .tree-toggle {
-  flex: none;
+  position: absolute;
+  right: 0;
+  top: 0;
   display: grid;
   place-items: center;
-  width: 16px;
+  width: 28px;
   height: 30px;
-  margin-right: -6px;
   padding: 0;
   border: 0;
   background: none;
@@ -9466,8 +9112,8 @@ button.link.danger {
 .rail-tree-row .tree-toggle:hover {
   color: var(--fg-0);
 }
-.rail-tree-row .rail-item {
-  flex: 1;
+.rail-tree-row:has(.tree-toggle) .rail-item {
+  padding-right: 28px;
 }
 
 /* A nested label's parent that is not a label itself: a heading in the picker, not a choice. */
@@ -9696,9 +9342,7 @@ button.link.danger {
 }
 /* The tide's Summarise: one quiet line until pressed, then the points with their conversations. */
 .tide-ai {
-  max-width: 980px;
-  margin: 0 auto;
-  padding: var(--s-3) var(--s-6) 0;
+  padding: var(--s-4) max(var(--s-6), 6vw) 0;
   font-size: var(--t-rd);
 }
 .tide-ai .ai-ask {
@@ -9728,8 +9372,7 @@ button.link.danger {
 /* With the companion open, what the thread's brief would list (asked of you, the day, the place) is in the
    companion's You owe and In this message: the brief keeps its one line (canvas "Tern polish, now and after", 8).
    AI's points stay, as the companion doesn't hold them. */
-.window:has(aside.companion) .brief-rows.local,
-.window:has(aside.companion) .brief-chip {
+.window:has(aside.companion) .brief-rows.local {
   display: none;
 }
 .window:has(aside.companion) .brief:not(:has(.since, .ai-ask, .ai-by, .brief-line, .brief-rows:not(.local))) {
@@ -10211,8 +9854,7 @@ button.fold.said {
   container: reading / inline-size;
 }
 @container reading (max-width: 760px) {
-  .conv-head .tools .extra,
-  .conv-head .tools .vsep {
+  .conv-head .tools .extra {
     display: none;
   }
 }
@@ -10329,9 +9971,8 @@ fieldset.list-filters {
   gap: var(--s-5);
   margin: var(--s-4) max(var(--s-6), 6vw) 0;
   padding: var(--s-4) var(--s-5);
-  border: 1px solid var(--line);
   border-radius: var(--r-lg);
-  background: var(--bg-1);
+  background: var(--soft);
 }
 .tide-week-words {
   flex: 1;
@@ -10394,18 +10035,23 @@ fieldset.list-filters {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 1px var(--s-2);
-  border: 1px solid var(--line);
+  gap: 5px;
+  padding: 1px var(--s-1);
+  border: 0;
   border-radius: var(--r-sm);
-  background: var(--bg-0);
+  background: none;
   color: var(--fg-0);
-  font: 600 var(--t-xs) / 1.4 ui-monospace, "JetBrains Mono", monospace;
-  letter-spacing: 0.04em;
+  font-size: var(--t-sm);
+  font-weight: 600;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
+.crow .chip.code svg {
+  color: var(--fg-2);
+}
 .crow .chip.code:hover {
-  border-color: var(--accent);
+  background: var(--bg-3);
 }
 /* A translation under the conversation (idea 122): plainly marked as the AI's, the original above untouched. */
 .card.translation {
@@ -10487,12 +10133,11 @@ fieldset.list-filters {
   gap: var(--s-2);
   height: var(--head-h);
   /* The rightmost head: room for the window's buttons (Windows). */
-  padding: 0 calc(var(--s-4) + var(--window-buttons-w)) 0 var(--s-3);
-  border-bottom: 1px solid var(--line);
+  padding: 0 calc(var(--s-4) + var(--window-buttons-w)) 0 var(--s-2);
 }
 .screen-head h1 {
-  margin: 0 0 0 var(--s-1);
-  font-size: var(--t-lg);
+  margin: 0;
+  font-size: var(--t-rd);
   font-weight: 600;
 }
 .screen-head .count {
@@ -10503,24 +10148,40 @@ fieldset.list-filters {
 .screen-head .spacer {
   flex: 1;
 }
+/* A word like the inbox's Search, with room to type once it is used. */
 .screen-find {
   display: flex;
   align-items: center;
   gap: var(--s-2);
-  width: min(340px, 34vw);
+  width: 92px;
   height: 32px;
-  padding: 0 var(--s-2) 0 10px;
-  border: 1px solid var(--line-strong);
+  padding: 0 10px;
   border-radius: var(--r-md);
-  background: var(--card);
   color: var(--fg-2);
+  transition: width var(--d-base) var(--ease);
+}
+.screen-find:hover {
+  background: var(--bg-2);
+}
+.screen-find:focus-within,
+.screen-find:has(input:not(:placeholder-shown)) {
+  width: min(320px, 34vw);
+  background: var(--card);
+  box-shadow: var(--raise);
 }
 .screen-find:focus-within {
   outline: 2px solid var(--focus-ring);
 }
+.screen-find svg {
+  flex: none;
+}
+.screen-find input::placeholder {
+  color: var(--fg-2);
+}
 .screen-find input {
   flex: 1;
   min-width: 0;
+  padding: 0;
   border: 0;
   outline: 0;
   background: none;
@@ -10532,13 +10193,13 @@ fieldset.list-filters {
   display: flex;
   gap: 2px;
 }
-.view-switch .on,
-.screen-head .icon-button.on {
-  background: var(--bg-2);
+.view-switch .icon-button {
+  color: var(--fg-2);
+}
+.view-switch .icon-button.on {
   color: var(--fg-0);
 }
-.screen-button,
-.file-preview .actions button {
+.screen-button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -10551,37 +10212,48 @@ fieldset.list-filters {
   font: inherit;
   font-size: var(--t-md);
 }
-.screen-button:hover,
-.file-preview .actions button:hover {
+.screen-button:hover {
   background: var(--bg-2);
+}
+.screen-button.quiet {
+  border-color: transparent;
+  background: none;
+  color: var(--fg-2);
+}
+.screen-button.quiet:hover {
+  background: var(--bg-2);
+  color: var(--fg-0);
+}
+/* A plain word that does something. */
+button.word {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg-1);
+  white-space: nowrap;
+}
+button.word:hover {
+  color: var(--fg-0);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .screen-button:disabled {
   opacity: 0.5;
-}
-.file-preview .actions button.primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-fg);
 }
 .screen-chips {
   flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 10px var(--s-4);
-  border-bottom: 1px solid var(--line);
+  gap: 6px 24px;
+  min-height: 40px;
+  padding: 0 40px;
 }
 .screen-chips .chips-end {
   margin-left: auto;
 }
-.screen-chips .segmented button {
-  white-space: nowrap;
-}
 .screen-chips .clear {
-  margin-left: var(--s-1);
   color: var(--fg-2);
-  font-size: var(--t-sm);
 }
 .chip-wrap {
   position: relative;
@@ -10592,33 +10264,29 @@ fieldset.list-filters {
   align-items: center;
   gap: 5px;
   height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
+  padding: 0;
+  border: 0;
   border-radius: 999px;
-  background: var(--bg-0);
-  color: var(--fg-1);
+  background: none;
+  color: var(--fg-2);
   font: inherit;
-  font-size: var(--t-sm);
   white-space: nowrap;
   max-width: 320px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.screen-chips .chip.open,
 .screen-chips .chip:hover {
   color: var(--fg-0);
-  border-color: var(--fg-2);
 }
 .screen-chips .chip.set {
-  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  padding: 0 10px;
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 500;
 }
 .chip-wrap:has(.chip-x) .chip {
   padding-right: 28px;
-}
-.screen-chips .chip.open {
-  outline: 2px solid var(--focus-ring);
 }
 .chip-x {
   position: absolute;
@@ -10805,10 +10473,14 @@ fieldset.list-filters {
   padding-bottom: var(--s-4);
 }
 .files-screen .screen-body:not(.grid) .screen-list {
-  flex: 0 1 560px;
-  border-right: 1px solid var(--line);
+  flex: 0 1 580px;
+}
+/* With nothing to list, the words sit in the middle of the screen, not of the narrower list. */
+.files-screen .screen-body:not(.grid) .screen-list:has(> .empty) {
+  flex: 1;
 }
 .screen-list .empty {
+  height: calc(100% - 2 * var(--s-6));
   margin: var(--s-6) var(--s-4);
   color: var(--fg-2);
   text-align: center;
@@ -10821,27 +10493,29 @@ fieldset.list-filters {
   justify-content: space-between;
   gap: var(--s-3);
   margin: 0;
-  padding: 14px var(--s-4) 6px;
+  padding: 14px var(--s-4) 6px 40px;
   background: var(--bg-0);
   color: var(--fg-2);
   font-size: var(--t-sm);
-  font-weight: 600;
+  font-weight: 500;
 }
 .file-row {
   display: flex;
   align-items: center;
-  gap: var(--s-3);
-  margin: 0 var(--s-2);
-  padding: 7px var(--s-2);
+  gap: 14px;
+  height: 52px;
+  margin: 0 var(--s-2) 0 var(--s-5);
+  padding: 0 var(--s-4);
   border-radius: var(--r-md);
   cursor: default;
 }
 .file-row:hover {
-  background: var(--bg-1);
+  background: var(--bg-2);
 }
+/* The grey the mail list points with. */
 .file-row.active,
 .ledger-row.active {
-  background: var(--accent-soft);
+  background: var(--bg-3);
 }
 .file-row .what {
   flex: 1;
@@ -10855,7 +10529,6 @@ fieldset.list-filters {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
 }
 .file-row .sub,
 .gallery-card .sub,
@@ -10884,11 +10557,8 @@ fieldset.list-filters {
   width: 32px;
   height: 32px;
   border-radius: 7px;
-  background: var(--file-other);
-  color: #fff;
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.02em;
 }
 .file-tile.big {
   width: 56px;
@@ -10896,29 +10566,16 @@ fieldset.list-filters {
   border-radius: 12px;
   font-size: 14px;
 }
-.file-tile.pdf {
-  background: var(--file-pdf);
-}
-.file-tile.sheet {
-  background: var(--file-sheet);
-}
-.file-tile.doc {
-  background: var(--file-doc);
-}
-.file-tile.image {
-  background: var(--file-image);
-}
 .files-screen .screen-body.grid .screen-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
   align-content: start;
   gap: var(--s-4) var(--s-4);
-  padding: 0 var(--s-5) var(--s-5);
+  padding: 0 34px var(--s-5);
 }
 .files-screen .screen-body.grid h3.day {
   grid-column: 1 / -1;
-  margin: 0 calc(-1 * var(--s-5));
-  padding-left: var(--s-5);
+  margin: 0 -34px;
 }
 .gallery-card {
   min-width: 0;
@@ -10929,7 +10586,7 @@ fieldset.list-filters {
   border-radius: var(--r-md);
 }
 .gallery-card.active {
-  background: var(--accent-soft);
+  background: var(--bg-3);
 }
 .gallery-card .thumb {
   height: 118px;
@@ -10953,14 +10610,13 @@ fieldset.list-filters {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: var(--s-3);
-  padding: var(--s-5) var(--s-6);
-  background: var(--bg-1);
+  gap: 20px;
+  padding: 34px 48px var(--s-5) 56px;
 }
 .file-preview > * {
+  flex: none;
   width: 100%;
-  max-width: 460px;
-  margin: 0 auto;
+  max-width: 640px;
 }
 .file-preview .stage {
   display: block;
@@ -10970,8 +10626,9 @@ fieldset.list-filters {
   cursor: zoom-in;
 }
 .file-preview .stage .thumb {
-  height: 260px;
-  background: var(--bg-0);
+  height: 300px;
+  border-radius: var(--r-lg);
+  background: var(--soft);
 }
 .file-preview .stage img {
   object-fit: contain;
@@ -10979,39 +10636,37 @@ fieldset.list-filters {
 .file-preview .about {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 20px;
 }
 .file-preview .about .what {
+  flex: 1;
   min-width: 0;
 }
 .file-preview .about .name {
-  font-size: var(--t-rd);
+  font-size: var(--t-lg);
   font-weight: 600;
-}
-.file-preview .actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
 }
 .from-mail {
   box-sizing: border-box;
-  padding: var(--s-3);
-  border-radius: var(--r-lg);
-  background: var(--bg-0);
-}
-.from-mail .label {
-  color: var(--fg-2);
-  font-size: var(--t-sm);
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
 }
 .from-mail .subject {
-  margin-top: 2px;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-4);
   font-weight: 600;
+}
+.from-mail .subject .link {
+  flex: none;
+  color: var(--accent);
+  font-size: var(--t-md);
+  font-weight: 500;
 }
 .from-mail .snippet {
   margin: var(--s-2) 0 0;
   color: var(--fg-1);
-  font-size: var(--t-sm);
-  line-height: 1.45;
+  line-height: 1.5;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -11020,72 +10675,30 @@ fieldset.list-filters {
 .from-mail .others {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: var(--s-2);
-}
-.from-mail .other {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  height: 28px;
-  padding: 0 10px 0 4px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: var(--bg-0);
-  color: var(--fg-0);
-  font: inherit;
+  gap: 6px 20px;
+  margin-top: var(--s-4);
   font-size: var(--t-sm);
-}
-.from-mail .other .file-tile {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  font-size: 7px;
-}
-.from-mail .other span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.screen-foot {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--s-4);
-  height: 34px;
-  padding: 0 var(--s-4);
-  border-top: 1px solid var(--line);
-  color: var(--fg-2);
-  font-size: var(--t-sm);
-  white-space: nowrap;
-  overflow: hidden;
-}
-.screen-foot .quiet {
-  margin-left: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 /* Paper trail: the span's total and a bar a month, then the ledger. */
 .paper-summary {
   flex: none;
   display: flex;
   align-items: flex-end;
+  justify-content: space-between;
   gap: var(--s-6);
-  padding: var(--s-4) var(--s-5) var(--s-3);
-  border-bottom: 1px solid var(--line);
+  padding: var(--s-4) 40px;
 }
 .paper-summary .total {
-  flex: none;
-  width: 220px;
+  min-width: 0;
 }
 .paper-summary .label {
   color: var(--fg-2);
-  font-size: var(--t-sm);
 }
 .paper-summary .big {
-  margin: 2px 0;
-  font-size: 26px;
+  margin: 0 0 2px;
+  font-size: 28px;
+  line-height: 34px;
+  letter-spacing: -0.01em;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -11093,16 +10706,14 @@ fieldset.list-filters {
   margin: 0;
   padding: 0;
   border: 0;
-  flex: 1;
-  min-width: 0;
+  flex: none;
   display: flex;
   align-items: stretch;
-  gap: var(--s-2);
-  height: 92px;
+  gap: 10px;
+  height: 78px;
 }
 .chart .bar {
-  flex: 1;
-  min-width: 0;
+  width: 28px;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -11117,16 +10728,15 @@ fieldset.list-filters {
   font-size: var(--t-xs);
 }
 .chart .fill {
-  width: 100%;
-  max-width: 36px;
-  border-radius: 4px 4px 2px 2px;
-  background: color-mix(in srgb, var(--accent) 28%, var(--bg-2));
+  width: 20px;
+  border-radius: 3px 3px 0 0;
+  background: var(--line-strong);
 }
 .chart .bar:hover .fill {
-  background: color-mix(in srgb, var(--accent) 50%, var(--bg-2));
+  background: var(--fg-2);
 }
-.chart .bar.on {
-  color: var(--accent);
+.chart .bar[aria-pressed="true"] {
+  color: var(--fg-0);
   font-weight: 600;
 }
 .chart .bar.on .fill {
@@ -11141,37 +10751,45 @@ fieldset.list-filters {
 .ledger-head,
 .ledger-row {
   display: grid;
-  grid-template-columns: 78px 96px minmax(120px, 1fr) minmax(140px, 1.3fr) minmax(90px, 150px) 110px;
-  gap: 0 var(--s-3);
+  grid-template-columns: 72px minmax(120px, 1.1fr) minmax(160px, 1.8fr) 100px minmax(90px, 150px) 110px;
+  gap: 0 var(--s-5);
   align-items: center;
-  padding: 0 var(--s-5);
+  margin: 0 var(--s-5);
+  padding: 0 var(--s-4);
 }
 .ledger-head {
+  /* The rows' scrollbar takes 10 px beside them. */
+  margin-right: calc(var(--s-5) + 10px);
   flex: none;
-  height: 32px;
-  border-bottom: 1px solid var(--line);
+  height: 28px;
   color: var(--fg-2);
   font-size: var(--t-sm);
-  font-weight: 500;
 }
-.ledger .day {
-  border-bottom: 1px solid var(--line);
+.screen-list.ledger h3.day {
+  padding: 16px 40px 6px;
+  color: var(--fg-0);
 }
-.ledger .day .n {
+.ledger .day .n,
+.ledger .day .sum {
   font-weight: 400;
 }
 .ledger .day .sum {
-  color: var(--fg-1);
+  color: var(--fg-2);
   font-variant-numeric: tabular-nums;
 }
 .ledger-row {
   position: relative;
-  min-height: 40px;
-  border-bottom: 1px solid var(--line);
+  min-height: 36px;
+  border-radius: var(--r-md);
   cursor: default;
 }
 .ledger-row:hover:not(.active) {
-  background: var(--bg-1);
+  background: var(--bg-2);
+}
+.ledger .found {
+  margin: var(--s-5) 40px 0;
+  color: var(--fg-2);
+  font-size: var(--t-sm);
 }
 .ledger-row > span {
   min-width: 0;
@@ -11183,26 +10801,15 @@ fieldset.list-filters {
   color: var(--fg-2);
   font-variant-numeric: tabular-nums;
 }
-.ledger-row .kind {
+.ledger-row .kind,
+.ledger-row .ref {
   color: var(--fg-2);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.ledger-row .kind.invoice,
-.ledger-row .kind.subscription {
-  color: var(--accent);
 }
 .ledger-row .from {
   font-weight: 500;
 }
 .ledger-row .what {
   color: var(--fg-1);
-}
-.ledger-row .ref {
-  color: var(--fg-1);
-  font: var(--t-sm) var(--mono);
 }
 .ledger-head .amount,
 .ledger-row .amount {
@@ -11221,10 +10828,10 @@ fieldset.list-filters {
   align-items: center;
   gap: 2px;
   padding-left: var(--s-3);
-  background: linear-gradient(to right, transparent, var(--bg-1) 14px);
+  background: linear-gradient(to right, transparent, var(--bg-2) 14px);
 }
 .ledger-row.active .ledger-actions {
-  background: linear-gradient(to right, transparent, var(--bg-2) 14px);
+  background: linear-gradient(to right, transparent, var(--bg-3) 14px);
 }
 .ledger-row:hover .ledger-actions,
 .ledger-row.active:focus-within .ledger-actions {
@@ -11252,21 +10859,20 @@ fieldset.list-filters {
   .ledger-row {
     grid-template-columns: 64px minmax(100px, 1fr) minmax(120px, 1.3fr) 96px;
   }
-  .ledger-head > :nth-child(2),
+  .ledger-head > :nth-child(4),
   .ledger-row .kind,
   .ledger-head > :nth-child(5),
   .ledger-row .ref {
     display: none;
   }
-  .paper-summary .total {
-    width: 150px;
+  .paper-summary .chart {
+    gap: 0;
   }
   .files-screen .screen-body:not(.grid) .file-preview {
     display: none;
   }
   .files-screen .screen-body:not(.grid) .screen-list {
     flex: 1;
-    border-right: 0;
   }
 }
 /* A .eml file (idea 132): its headers as a short list, the body under them. */
@@ -11366,13 +10972,9 @@ fieldset.list-filters {
 .tide-sky header {
   padding-right: calc(var(--s-4) + var(--window-buttons-w));
 }
-/* The companion's column is the rightmost beside a mail: its first card starts under the buttons. */
+/* The companion's column is the rightmost beside a mail: the person starts under the buttons. */
 :root[data-window-buttons] .companion {
   padding-top: var(--head-h);
-  /* The heads' line carries on across it. */
-  background:
-    linear-gradient(var(--line), var(--line)) 0 calc(var(--head-h) - 1px) / 100% 1px no-repeat,
-    var(--bg-1);
 }
 /* Without the sidebar, beside a mail, the list's head is narrow: New mail stays on C and in the palette. */
 .app.split .list-header .new-mail {

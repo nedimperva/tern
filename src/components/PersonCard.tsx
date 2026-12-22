@@ -1,6 +1,6 @@
 import { createResource, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
 import { api, type MessageRow } from "../api";
-import { when } from "./ConversationRow";
+import { when } from "../listDays";
 
 export type PersonActions = {
   write: (email: string) => void;

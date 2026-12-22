@@ -9,10 +9,10 @@ import { snoozeFor, whenSaid } from "./Details";
 import { Icon } from "./Icon";
 
 type Action = { name: string; run: () => void; primary?: boolean };
-type Row = { tag: string; tone: "ask" | "day" | "plain" | "done"; text: string; actions: Action[] };
-type Chip = { icon: "clock" | "map-pin"; text: string; tip: string; run: () => void };
-// The same icons the companion gives these facts, so the card and the companion say it one way (idea 76).
-const TONE_ICON = { ask: "message", day: "clock", plain: "map-pin", done: "check" } as const;
+/** `tag` is read out and shown on hover; `said` puts it in the line too, where the words alone don't say it. */
+type Row = { tag: string; said?: boolean; tone: "ask" | "day" | "plain" | "done"; text: string; actions: Action[] };
+// The same icons the companion gives these facts, so the two say it one way (idea 76).
+const TONE_ICON = { ask: "message", day: "calendar", plain: "map-pin", done: "check" } as const;
 
 /** The brief under a conversation's subject (docs/design/ui.md §4.2, canvas "Tern summary directions", A + C): what
  * came since you last read it, then what Tern found on this computer (what you were asked, the day, the place), each
@@ -53,11 +53,12 @@ export function Brief(props: {
         out.push({
           tag: "Asked of you",
           tone: "ask",
-          text: `${p.who}: “${p.text}”`,
+          // Who asked goes without saying when the newest message, open right below, is theirs.
+          text: m === last() ? p.text : `${p.who}: ${p.text}`,
           actions: [
             ...(m ? [{ name: "Answer", run: () => props.onReply(m), primary: true }] : []),
             ...task(p.text, p.due ? dayWord(p.due) : "", p.key),
-            { name: "Show", run: () => props.onJump(p.message) },
+            ...(m === last() ? [] : [{ name: "Show", run: () => props.onJump(p.message) }]),
           ],
         });
       }
@@ -65,37 +66,37 @@ export function Brief(props: {
     return out;
   });
 
-  // The day and the place this computer found are short: chips beside the first line, not rows of their own, so
-  // the mail starts higher (idea 88). Each does what its row did: snooze till then, open the map.
-  const chips = createMemo((): Chip[] => {
-    const out: Chip[] = [];
+  // The day and the place this computer found share one line: snooze till then, open the map (idea 88).
+  const found = createMemo((): Row[] => {
     const w = props.facts?.when;
-    if (w && snoozeFor(w) > Date.now() / 1000) {
-      out.push({ icon: "clock", text: whenSaid(w), tip: "Snooze till then", run: () => props.onSnooze(snoozeFor(w)) });
-    }
+    const day = w && snoozeFor(w) > Date.now() / 1000 ? w : null;
     const where = props.facts?.where;
-    if (where) {
-      out.push({
-        icon: "map-pin",
-        text: where,
-        tip: "Open the map",
-        run: () => api.openUrl(`https://www.openstreetmap.org/search?query=${encodeURIComponent(where)}`),
-      });
-    }
-    return out;
+    if (!day && !where) return [];
+    return [
+      {
+        tag: day ? "The day" : "The place",
+        tone: day ? "day" : "plain",
+        text: [day && whenSaid(day), where].filter(Boolean).join(", "),
+        actions: [
+          ...(day ? [{ name: "Snooze till then", run: () => props.onSnooze(snoozeFor(day)) }] : []),
+          ...(where ? [{ name: "Map", run: () => api.openUrl(`https://www.openstreetmap.org/search?query=${encodeURIComponent(where)}`) }] : []),
+        ],
+      },
+    ];
   });
 
   const aiRow = (f: AiFact): Row =>
     f.kind === "asked"
       ? { tag: "Asked of you", tone: "ask", text: f.text, actions: [{ name: "Answer", run: () => props.onReply(theirs()), primary: true }, ...task(f.text)] }
       : f.kind === "due"
-        ? { tag: "Due", tone: "day", text: f.text, actions: task(last()?.subject ?? "", f.text) }
-        : { tag: "Decided", tone: "done", text: f.text, actions: [] };
+        ? { tag: "Due", said: true, tone: "day", text: f.text, actions: task(last()?.subject ?? "", f.text) }
+        : { tag: "Decided", said: true, tone: "done", text: f.text, actions: [] };
 
-  const shown = () => !!props.back || rows().length > 0 || chips().length > 0 || props.ai;
+  const shown = () => !!props.back || rows().length > 0 || found().length > 0 || props.ai;
   return (
     <Show when={shown()}>
-      <section class="brief" classList={{ bare: !props.back && !rows().length && !chips().length && ai.state() === "idle" }} aria-label="In brief">
+      <section class="brief" classList={{ bare: !props.back && !rows().length && !found().length && ai.state() === "idle" }} aria-label="In brief">
+        <Show when={props.back || props.ai}>
         <div class="brief-head">
           <Show when={props.back}>
             {(b) => (
@@ -108,14 +109,6 @@ export function Brief(props: {
               </span>
             )}
           </Show>
-          <For each={chips()}>
-            {(c) => (
-              <button type="button" class="brief-chip" title={c.tip} onClick={c.run}>
-                <Icon name={c.icon} size={13} />
-                <span>{c.text}</span>
-              </button>
-            )}
-          </For>
           <span class="spacer" />
           <Show when={props.ai}>
             <Show
@@ -147,6 +140,7 @@ export function Brief(props: {
             </Show>
           </Show>
         </div>
+        </Show>
         <Show when={ai.state() === "busy" ? ai.lede() : ai.summary()?.line}>
           {(line) => (
             <p class="brief-line" aria-live="polite">
@@ -162,30 +156,8 @@ export function Brief(props: {
             </button>
           </p>
         </Show>
-        <Show when={rows().length}>
-          <div class="brief-rows" classList={{ local: !ai.summary() }}>
-            <For each={rows()}>
-              {(r) => (
-                <div class="brief-row">
-                  <span class={`tag ${r.tone}`}>
-                    <Icon name={TONE_ICON[r.tone]} size={14} />
-                    {r.tag}
-                  </span>
-                  <span class="text">{r.text}</span>
-                  <span class="do">
-                    <For each={r.actions}>
-                      {(a) => (
-                        <button type="button" classList={{ primary: !!a.primary, link: !a.primary }} onClick={a.run}>
-                          {a.name}
-                        </button>
-                      )}
-                    </For>
-                  </span>
-                </div>
-              )}
-            </For>
-          </div>
-        </Show>
+        <Lines rows={rows()} local={!ai.summary()} />
+        <Lines rows={found()} local />
         <Show when={ai.open() && ai.summary()}>
           {(s) => (
             <>
@@ -197,6 +169,42 @@ export function Brief(props: {
           )}
         </Show>
       </section>
+    </Show>
+  );
+}
+
+/** A plain line each: an icon in the margin, the words, and what to do about it. `local`: found on this computer,
+ * which the companion lists too, so it steps aside there. */
+function Lines(props: { rows: Row[]; local: boolean }) {
+  return (
+    <Show when={props.rows.length}>
+      <div class="brief-rows" classList={{ local: props.local }}>
+        <For each={props.rows}>
+          {(r) => (
+            <div class="brief-row">
+              <span class={`tag ${r.tone}`} title={r.tag}>
+                <Icon name={TONE_ICON[r.tone]} size={15} />
+                <span class="visually-hidden">{r.tag}: </span>
+              </span>
+              <span class="text" title={r.text}>
+                <Show when={r.said}>
+                  <span class="said" aria-hidden="true">{r.tag}</span>
+                </Show>
+                {r.text}
+              </span>
+              <span class="do">
+                <For each={r.actions}>
+                  {(a) => (
+                    <button type="button" classList={{ main: !!a.primary }} onClick={a.run}>
+                      {a.name}
+                    </button>
+                  )}
+                </For>
+              </span>
+            </div>
+          )}
+        </For>
+      </div>
     </Show>
   );
 }

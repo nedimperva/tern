@@ -7,11 +7,37 @@ every release needs one here before it is tagged.
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-22
+
+Quieter screens: the same app with less on it, and long lists that stay where you scrolled. New mail is as it was.
+
+### Changed
+
+- The inbox: labels are a dot and a name in a column of their own, and a row under "Yesterday" or a weekday shows its
+  time.
+- The open mail reads as one column: the subject, words, files and the reply field share one edge, with pictures beside
+  it. Reading time, reading view and Unsubscribe moved from the head into the details and the `…` menu.
+- The `…` menu shows what you use every day, with the rest in three short submenus: View, Sender and More.
+- The companion is plain lines instead of cards and leaves out what is empty. A person's counts are off until you ask
+  for them (`Shift+I`, or the chevron on hover); Note and Task wait at its foot.
+- Files and Paper trail have lighter filters and rows, and Paper trail starts with the total.
+- The morning screen is three plain lists, with how long each mail has waited in grey instead of amber.
+- Keys show in tooltips and menus instead of on every button.
+
 ### Fixed
 
+- The sidebar marks Inbox as where you are on its Other and Starred tabs too.
+- Filter menus near the window's right edge open under their button.
+- Paper trail no longer says "Nothing" above papers that name no amount: it says how many there are.
+- Files no longer shows a scrollbar when there is nothing to list.
+- A newsletter no longer shows beside the reply field while it scrolls under it.
 - HTML mail no longer shows its page title as a line of text above the message. Mail already downloaded is fixed too.
 - Long lists no longer jump back while you scroll or when more mail loads. Switching to another list starts at the top,
   and loading more mail no longer adds the same message twice.
+
+### Security
+
+- The libraries Tern sends mail and reads JSON with are updated for published security advisories.
 
 ## [2.6.1] - 2026-12-03
 
@@ -870,7 +896,8 @@ The Linux private alpha, and the first installers built from a version tag.
 - Mail HTML renders sandboxed without scripts; remote images wait until you load them.
 - Passwords live only in the system keyring.
 
-[Unreleased]: https://github.com/nedimperva/tern/compare/v2.6.1...HEAD
+[Unreleased]: https://github.com/nedimperva/tern/compare/v2.7.0...HEAD
+[2.7.0]: https://github.com/nedimperva/tern/compare/v2.6.1...v2.7.0
 [2.6.1]: https://github.com/nedimperva/tern/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/nedimperva/tern/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/nedimperva/tern/compare/v2.4.0...v2.5.0

@@ -12,7 +12,7 @@ import { type DateRange, rangeLabel, span } from "../dateRange";
 import { dayHeading } from "../listDays";
 import { setSetting, settings } from "../settings";
 import { KINDS, kindOf } from "./Companion";
-import { when } from "./ConversationRow";
+import { underHeading, when } from "../listDays";
 import { Chip, Choices, chipOpen, DatePanel, Ticks } from "./Filters";
 import { Icon } from "./Icon";
 
@@ -139,14 +139,13 @@ export function FilesScreen() {
           <Icon name="arrow-left" size={17} />
         </button>
         <h1>Files</h1>
-        <span class="count">
+        <span class="count" title="Files in Trash and Spam are left out">
           {files() === null ? "" : shown().length === files()!.length ? shown().length.toLocaleString() : `${shown().length.toLocaleString()} of ${files()!.length.toLocaleString()}`}
         </span>
         <span class="spacer" />
-        <label class="screen-find">
-          <Icon name="search" size={14} />
-          <input ref={search} placeholder="Find by name, sender or subject" value={typed()} onInput={(e) => setTyped(e.currentTarget.value)} aria-label="Find a file" />
-          <kbd>/</kbd>
+        <label class="screen-find" title="Find by name, sender or subject (/)">
+          <Icon name="search" size={15} />
+          <input ref={search} placeholder="Search" value={typed()} onInput={(e) => setTyped(e.currentTarget.value)} aria-label="Find a file" />
         </label>
         <div class="view-switch">
           <button type="button" aria-pressed={!grid()} class="icon-button" classList={{ on: !grid() }} onClick={() => setSetting("filesView", "list")} title="A list with a preview" aria-label="List">
@@ -159,7 +158,7 @@ export function FilesScreen() {
       </header>
 
       <div class="screen-chips">
-        <Chip label={rangeLabel(range())} icon="calendar" set={range().kind !== "any"} onClear={() => setRange({ kind: "any" })}>
+        <Chip label={rangeLabel(range())} set={range().kind !== "any"} onClear={() => setRange({ kind: "any" })}>
           {(done) => <DatePanel value={range()} onChange={setRange} presets={["any", "today", "week", "month", "3months", "year", "lastyear"]} around={openRow()?.date ?? null} close={done} />}
         </Chip>
         <Chip label={from().length ? `From ${names(from())}` : "From anyone"} set={from().length > 0} onClear={() => setFrom([])}>
@@ -218,12 +217,6 @@ export function FilesScreen() {
         </Show>
       </div>
 
-      <footer class="screen-foot">
-        <span>
-          <kbd>↑</kbd> <kbd>↓</kbd> move · <kbd>Space</kbd> show it · <kbd>Enter</kbd> open its mail · <kbd>Esc</kbd> back to the mail
-        </span>
-        <span class="quiet">Files in Trash and Spam are left out.</span>
-      </footer>
     </section>
   );
 }
@@ -233,8 +226,8 @@ type Rows = { files: PersonFile[]; index: number; onPoint: (i: number) => void; 
 function Tile(props: { file: PersonFile; big?: boolean }) {
   const kind = () => kindOfFile(props.file);
   return (
-    <span class={`file-tile ${kind()[1]}`} classList={{ big: props.big }}>
-      {kind()[0]}
+    <span class={`file-tile kind-tone ${kind()[1]}`} classList={{ big: props.big }}>
+      {props.big ? kind()[0] : kind()[0].slice(0, 3)}
     </span>
   );
 }
@@ -259,11 +252,11 @@ function FileRows(props: Rows) {
             <span class="what">
               <span class="name">{f.name}</span>
               <span class="sub">
-                {f.mine ? "You sent it" : f.from} · {f.subject || "(no subject)"}
+                {f.mine ? "You sent it" : f.from}, {f.subject || "(no subject)"}
               </span>
             </span>
             <span class="size">{kb(f.size)}</span>
-            <span class="date">{when(f.date)}</span>
+            <span class="date">{underHeading(f.date)}</span>
           </div>
         </>
       )}
@@ -314,7 +307,7 @@ function FileGrid(props: Rows) {
             <Thumb file={f} />
             <span class="name">{f.name}</span>
             <span class="sub">
-              {f.mine ? "You" : f.from} · {when(f.date)}
+              {f.mine ? "You" : f.from}, {when(f.date)}
             </span>
           </div>
         </>
@@ -336,42 +329,37 @@ function Preview(props: { file: PersonFile; others: PersonFile[]; onShow: (f: Pe
         <Thumb file={f} big />
       </button>
       <div class="about">
-        <Tile file={f} />
         <div class="what">
           <div class="name">{f.name}</div>
           <div class="sub">
-            {kb(f.size)} · {longDate.format(new Date(f.date * 1000))}
+            {kb(f.size)}, {longDate.format(new Date(f.date * 1000))}
           </div>
         </div>
-      </div>
-      <div class="actions">
-        <button type="button" class="primary" onClick={() => props.onShow(f)}>
+        <button type="button" class="word" onClick={() => void api.openAttachment(f.messageId, f.index)} title="Open it with the system's own app">
+          Open
+        </button>
+        <button type="button" class="word" onClick={() => void api.saveAttachment(f.messageId, f.index)}>
+          Save
+        </button>
+        <button type="button" class="screen-button" onClick={() => props.onShow(f)} title="Show it (Space)">
           Show
-        </button>
-        <button type="button" onClick={() => void api.openAttachment(f.messageId, f.index)}>
-          <Icon name="external-link" size={14} /> Open
-        </button>
-        <button type="button" onClick={() => void api.saveAttachment(f.messageId, f.index)}>
-          <Icon name="download" size={14} /> Save
-        </button>
-        <button type="button" onClick={() => props.onOpen(f)}>
-          <Icon name="mail" size={14} /> Show its mail
         </button>
       </div>
       <div class="from-mail">
-        <div class="label">From the mail</div>
-        <div class="subject">{f.subject || "(no subject)"}</div>
-        <div class="sub">
-          {f.mine ? "You sent it" : `${f.from} to you`} · {when(f.date)}
+        <div class="subject">
+          <span>{f.subject || "(no subject)"}</span>
+          <button type="button" class="link" onClick={() => props.onOpen(f)} title="Show the mail it came in (Enter)">
+            Show its mail
+          </button>
         </div>
+        <div class="sub">{f.mine ? "You sent it" : `${f.from} to you`}</div>
         <Show when={row()?.snippet}>{(s) => <p class="snippet">{s()}</p>}</Show>
         <Show when={props.others.length}>
           <div class="others">
             <For each={props.others}>
               {(o) => (
-                <button type="button" class="other" onClick={() => props.onShow(o)} title="Show it">
-                  <Tile file={o} />
-                  <span>{o.name}</span>
+                <button type="button" class="word" onClick={() => props.onShow(o)} title="Show it">
+                  {o.name}
                 </button>
               )}
             </For>

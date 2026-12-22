@@ -43,6 +43,8 @@ const SYNC_LABELS: Partial<Record<SyncState, string>> = {
 
 /** The folders an account always shows, in this order; the rest wait under "More". */
 const MAIN_ROLES = ["inbox", "drafts", "sent", "archive"];
+/** What the inbox's tabs open: on any of them the sidebar says you are in the inbox. */
+const INBOX_ROLES = ["inbox", "important", "bulk", "starred"];
 /** Folders whose unread count says nothing worth a glance. */
 const UNCOUNTED = new Set(["drafts", "sent", "archive", "all", "junk", "trash"]);
 
@@ -127,16 +129,15 @@ export function Rail(props: {
             <Icon name="panel-left" size={17} />
           </button>
         </Show>
-        <button type="button" class="rail-compose" onClick={() => (close(), props.onCompose())}>
+        <button type="button" class="rail-compose" onClick={() => (close(), props.onCompose())} title="New mail (C)">
           <Icon name="pen-line" size={15} />
           <span>New mail</span>
-          <kbd>C</kbd>
         </button>
       </div>
       {/* Only the places scroll: New mail and the foot stay put however many labels there are. */}
       <div class="rail-scroll">
       <div class="rail-group">
-        <Item active={props.isTarget({ role: "inbox" })} onClick={() => go({ role: "inbox" })} icon="inbox">
+        <Item active={INBOX_ROLES.some((r) => props.isTarget({ role: r }))} onClick={() => go({ role: "inbox" })} icon="inbox">
           <span class="name">{single() ? "Inbox" : "All Inboxes"}</span>
           <Count n={inboxUnread()} />
         </Item>
@@ -215,7 +216,10 @@ export function Rail(props: {
               byDefault
               title={
                 <>
-                  <AccountAvatar account={account} accounts={props.accounts} size={16} />
+                  {/* The colour tells accounts apart; with one there is nothing to tell. */}
+                  <Show when={!single()}>
+                    <AccountAvatar account={account} accounts={props.accounts} size={16} />
+                  </Show>
                   {/* The label when there is one; the address stays in the tooltip, where two labels could look alike. */}
                   <span class="name" title={account.email}>
                     {account.label || account.email}
@@ -253,13 +257,10 @@ export function Rail(props: {
                 <Tree nodes={folderTree(labels())} open={showsLabels()} depth={0} account={account.id} isTarget={props.isTarget} go={go} dots />
               </Show>
               <Show when={more().length}>
-                {/* More is a fold of rows, not a heading: its chevron sits where the folders' own do (idea 32). */}
+                {/* More is a fold of rows, not a heading: a row, with its chevron at the end as a folder's is. */}
                 <button type="button" class="rail-sub more" aria-expanded={showsMore()} onClick={() => toggle(moreKey, false)}>
-                  <Icon name={showsMore() ? "chevron-down" : "chevron-right"} size={12} />
                   <span>More</span>
-                  <Show when={!showsMore()}>
-                    <span class="rail-sub-count">{more().length}</span>
-                  </Show>
+                  <Icon name={showsMore() ? "chevron-down" : "chevron-right"} size={12} />
                 </button>
                 <For each={shown(more(), showsMore())}>{row}</For>
               </Show>
@@ -318,17 +319,6 @@ function Tree(props: {
         return (
           <>
             <div class="rail-tree-row" style={{ "--depth": props.depth }}>
-              <Show when={kids()} fallback={<span class="tree-toggle" />}>
-                <button
-                  type="button"
-                  class="tree-toggle"
-                  aria-expanded={unfolded()}
-                  aria-label={`${unfolded() ? "Fold" : "Unfold"} ${n.name}`}
-                  onClick={() => toggle(key, false)}
-                >
-                  <Icon name={unfolded() ? "chevron-down" : "chevron-right"} size={12} />
-                </button>
-              </Show>
               <Item
                 active={!!n.folder && here(n.folder)}
                 onClick={() => (n.folder ? props.go(targetOf(n.folder)) : toggle(key, false))}
@@ -339,6 +329,17 @@ function Tree(props: {
                 </span>
                 <Count n={kids() && !unfolded() ? unreadUnder(n) : (n.folder?.unread ?? 0)} />
               </Item>
+              <Show when={kids()}>
+                <button
+                  type="button"
+                  class="tree-toggle"
+                  aria-expanded={unfolded()}
+                  aria-label={`${unfolded() ? "Fold" : "Unfold"} ${n.name}`}
+                  onClick={() => toggle(key, false)}
+                >
+                  <Icon name={unfolded() ? "chevron-down" : "chevron-right"} size={12} />
+                </button>
+              </Show>
             </div>
             <Show when={kids() && unfolded()}>
               <Tree {...props} nodes={n.children} open depth={props.depth + 1} />

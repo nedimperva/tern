@@ -10,13 +10,20 @@ Use the roadmap's end-to-end performance evidence; a signal-update timing is not
 Direction (owner's decision): **match Superhuman's look and feel as closely as reasonable.** Dense,
 calm, keyboard-first, one accent colour, no chrome. Since 2026-10-28 (canvas "Tern warm directions", A, the
 owner's pick) the greys are warm neutrals and the accent is the logo's navy, in the spirit of the Claude desktop
-app; each column has its own head (no title bar) and the sidebar stays open beside the list.
+app; each column has its own head (no title bar) and the sidebar stays open beside the list. Since 2026-12-22
+(canvas "Tern quieter screens", the owner's pick) every screen but New mail follows the rules under Quiet below.
 
 ## 1. Principles
 
 1. **The list is the app.** Everything else slides in over it or beside it and leaves with `Esc`.
 2. **Keyboard first, mouse welcome.** Every control shows its key on hover; nothing needs the mouse.
 3. **Quiet.** One accent. Greys do the work. Borders are rare; spacing and background shifts separate things.
+   - No box in a box: a list is rows with space or a hairline between them, not cards.
+   - One filled button per screen, the thing most people do next (Send, Start). Everything else is a word.
+   - A label is a dot in its colour and its name in `--fg-2`, never a tinted pill.
+   - One left edge per column; pictures and icons stand in the gutter before it.
+   - One selection: `--bg-3`, in every list and menu. The accent is for links, unread dots and what is set.
+   - Said once: no count, name or date that the screen already shows.
 4. **Instant.** No spinners under 300 ms. Skeletons after 300 ms. Optimistic everywhere.
 5. **Text is the interface.** Few icons, all with labels or tooltips. Icons never carry meaning alone.
 6. **Dense but legible.** 13 px body in lists, 14 px when reading, generous line height, tight vertical rhythm.
@@ -100,8 +107,9 @@ Mail HTML is rendered in its own iframe with the sender's styling; we only set a
 
 ### Keycaps
 
-Keys are shown everywhere as keycaps: `--t-xs`, `--bg-2` background, `--line` 1 px border, `--r-sm`, 18 px tall, min-width 18 px, mono digits. Chords render as two keycaps with `then` between (`G then I`). No bare letters: New mail's `C`, Settings' `Ctrl ,` and the search field's `/` are boxed too, and the
-search field's placeholder is "Search" alone with the `/` keycap at its end (idea 102).
+Keys show in tooltips, menus, the palette and `?`, not on buttons at rest (2026-12-22; Send in New mail keeps its
+own). Where they show they are keycaps: `--t-xs`, `--bg-2` background, `--line` 1 px border, `--r-sm`, 18 px tall, min-width 18 px, mono digits. Chords render as two keycaps with `then` between (`G then I`). No bare letters. The
+search field's placeholder is "Search" alone.
 
 ## 3. Layout
 
@@ -121,8 +129,8 @@ search field's placeholder is "Search" alone with the `/` keycap at its end (ide
 
 - **Window minimum** 720 × 480. At < 960 px wide the conversation always opens full-width over the list.
 - **Column heads, no title bar** (owner's pick 2026-11-21, canvas "Tern toolbar directions", B): the same on Windows
-  and Linux. The sidebar, the list and the open mail each have a head `--head-h` (48 px) high with a `--line` rule
-  under it, so one line runs across the window. The sidebar's head holds its button (`panel-left`, `Ctrl+\`) and New
+  and Linux. The sidebar, the list and the open mail each have a head `--head-h` (48 px) high, on one line across
+  the window; the mail's gets a `--line` rule once its heading has scrolled under it (2026-12-22). The sidebar's head holds its button (`panel-left`, `Ctrl+\`) and New
   mail; with the sidebar hidden both lead the list's head (New mail only while the list has the window). The list's
   head holds the tabs, search and the sync button. The mail's head holds a back arrow, the subject once its heading
   has scrolled away, and the tools. The subject itself is a heading at the top of the mail, never in a bar. Each
@@ -137,7 +145,7 @@ search field's placeholder is "Search" alone with the `/` keycap at its end (ide
   Narrower, turned off, or in focus mode, the same column slides over the list with a scrim and closes on `Esc`
   or after going somewhere. New mail at the top (the one raised control: `--bg-0`, a `--line` edge, `--raise`),
   then Inbox (All Inboxes with more than one account), Snoozed, Read later and Marks with icons, saved searches,
-  and each account: Inbox, Drafts, Sent, Archive, the person's own Folders, the Labels, and last the server's
+  and each account: Inbox (only with more than one account, or the first Inbox line would be there twice), Drafts, Sent, Archive, the person's own Folders, the Labels, and last the server's
   other special folders (Junk, Trash, All Mail…) under a "More" heading like the others, folded, its count beside
   it while folded (2026-11-02: a "More · N" / "Less" line read as a folder). Accounts, Folders, Labels and Searches fold under their headings (the chevron
   shows on hover or while folded; Folders start folded past eight, Labels past six). Folders and labels nest by
@@ -148,7 +156,7 @@ search field's placeholder is "Search" alone with the `/` keycap at its end (ide
   icon, a label's dot in it); the current row is `--bg-3`. Unread counts show for inboxes, labels and the
   person's own folders, not for Drafts, Sent, Archive, All Mail, Junk or Trash. Beside a docked sidebar an open conversation's narrow list is on `--bg-0` with a
   `--line` rule before the conversation.
-- **Split bar**: tabs with unread counts, active tab has a 2 px `--accent` underline; search field right-aligned (`/` focuses it; it expands to 320 px on focus).
+- **Split bar**: tabs with unread counts; the active one is `--fg-0` 600, the others `--fg-2`, with no underline. Search is an icon and the word at the right, with no box until it has the focus (`/`; it expands to 320 px).
 - **List**: full width when nothing is open. With the conversation open in split mode the list is a 340 px column
   (canvas "Tern reading ideas", R2) of two-line rows, 20 px taller: names, chips, icons and the date on top, the
   subject and labels under them, no snippet. Its search is a "/" key after the tabs that spreads over the header
@@ -170,16 +178,17 @@ search field's placeholder is "Search" alone with the `/` keycap at its end (ide
                                                                              └ attachment glyph
 ```
 
-- One line. Participants column is fixed at 180 px (dense) and ellipsised; subject + snippet share the rest, subject never truncates below 40 % of its container.
+- One line. Participants column is fixed at 180 px (dense) and ellipsised; subject + snippet share the rest, subject never truncates below 40 % of its container. In the full-width list labels have a column of their own (160 px, while any row in view has one), so they line up.
 - Participant names: first names when there are ≥ 2; "me" for our addresses; sender of the last unread message first; count badge (`3`) only when > 1.
-- Label chips after the subject: max 2, `--t-xs` 500, the label's colour tinted to 11 % as the background and mixed 60 % into `--fg-0` for the text, with a 6 px dot in the full colour; a `+2` chip for the rest. Chips never push the date. Gmail's colours don't come over IMAP, so a label's colour comes from its name (`labelColour`, the account palette): the same label, the same colour in rows, the conversation, the rail and the picker.
+- Labels: at most two, each a 6 px dot in the label's colour and its name in `--fg-2` (`--t-sm`); `+2` for the rest. The dots alone in the narrow column, and where two labels stand beside a sign-in code. They never push the date. Gmail's colours don't come over IMAP, so a label's colour comes from its name (`labelColour`, the account palette): the same label, the same colour in rows, the conversation, the sidebar and the picker.
 - Rows sit 8 px in from the list's sides with `--r-md` corners, so states show as rounded tiles.
 - States: `focused` → `--bg-3` (no bar: the owner found the accent edge noisy, 2026-10-29); `selected` (`x`) → `--accent-soft` background + checkbox replaces the account dot; `hover` → `--bg-2` (no focus bar); `unread` → `--fg-0` weight 600 for participants and subject, otherwise `--fg-1` and 400.
 - Snoozed shows a small clock + due text instead of the date; scheduled drafts likewise.
 - Row removal (archive, snooze): 120 ms height collapse; focus moves to the next row immediately.
 - Day headings (2026-11-06): the full-width list, sorted by date, has the thread's quiet headings over each group:
   Today, Yesterday, the week's days, then months ("October", "September 2025"); pinned follow-ups have their own.
-  30 px, `--t-xs` uppercase with a `--line` rule. Not in the narrow column, search results, Snoozed, Read later or
+  30 px, `--t-sm` in `--fg-2`, sentence case, no rule. Under a day's heading a row's date is its time, as the day is
+  said above (`underHeading`, a week back). Not in the narrow column, search results, Snoozed, Read later or
   New people. A focused row that is also selected takes the accent at 20 % over `--bg-0`.
 - Hover (2026-11-06): Done, Snooze and Star (28 px icon buttons) take the date's place while the pointer is on a row,
   only where a pointer hovers, not beside an open conversation, with a selection, or in New people. Unread stays
@@ -188,43 +197,41 @@ search field's placeholder is "Search" alone with the `/` keycap at its end (ide
 
 ### 4.2 Conversation pane
 
-- Header: subject (`--t-lg`), label chips, a "Done" primary button with the keycap `E` and an overflow (`…`) with every action and its key.
-  Built: the `…` menu lists the conversation's actions in the order people reach for them (reply first, Trash
-  last) with their keys; arrows or `j`/`k`, `Enter` and `Esc` work in it, and any other key closes it and does
-  what it always does.
+- The `…` menu (`src/app/menu.ts`, `ActionMenu.tsx`): the everyday actions in the order people reach for them (reply
+  first, Trash last), in groups with a gap between, then three submenus for the rest: View (reading view, focus mode,
+  own window…), Sender (images, unsubscribe, all their mail…) and More. Every line shows its key. Arrows or `j`/`k`,
+  `→`/`←` in and out of a submenu, `Enter` and `Esc` work in it; any other key closes it and does what it always
+  does. In a conversation's own window the few there are show at once.
+- One column, 640 px (`.conversation`) with a 52 px gutter before it (`--gutter`): the subject, every message's words,
+  the brief, files and the reply field share its left edge; avatars stand in the gutter.
 - A sender's name shows their card when the pointer rests on it (or on a click): name, address (click copies),
   how many messages each way, the last five conversations (click opens one), "Write to them" and "All their mail"
   (`from:` search). It only opens after a real pointer move, so a conversation opening under a still pointer does
   not pop it.
-- The pane draws no outlines. Separation comes from space and tones of the background: `--soft` for files, the
-  reply row, an inline reply and a conversation's history.
-- Header: the subject in `--t-head` (24 px). For two or more messages a line under it: the message count and the
-  days it spans ("7 messages · Mon 26 Oct – Tue 27 Oct"); while the companion is closed, up to four sender avatars and
-  the people ("you" last) before it (the companion's header says who otherwise). On the right, icons that show only when they apply, each saying
-  more in a tooltip: a green shield with the tracker count (what Tern blocked; a click loads the images and trusts
-  their sender from then on, owner 2026-11-21), a clock
-  (reading time from 2 minutes), a book (reading view for designed mail), a leave icon (List-Unsubscribe: a web
-  link opens in the browser, a `mailto:` one opens compose; it turns into a check). Then Done (its key on hover) and
-  `…`; these tools sit in the mail's head, after a back arrow that closes the conversation (no ✕ beside the window's
-  ✕). "Always load images from this sender" is in `…` while images are blocked, and "Ask before loading this
-  sender's images" once they are trusted.
-  The heading scrolls away with the messages; once it is out of view the subject (and, in a thread, whose message is
-  under the head) fades into the head, which was there all along, so nothing moves.
+- The pane draws no outlines but the reply field's. Separation comes from space; `--soft` is for the "new since you
+  read it" line and an inline reply.
+- Header: the subject in `--t-head` (24 px, 600), and under it one line: "3 messages, today" (or the days it spans) for
+  a thread, then the labels. Who is in it is in the messages. The head holds a back arrow, then at the right a green
+  shield with the tracker count (what Tern blocked; a click loads the images and trusts their sender from then on,
+  owner 2026-11-21; only when it applies), the companion's button, Done as a word with a tick, and `…`. Reading view
+  and Unsubscribe are in the menu; "4 min read" is in the detail behind "to you". "Always load images from this
+  sender" is in the menu while images are blocked, and "Ask before loading this sender's images" once they are
+  trusted. The heading scrolls away with the messages; once it is out of view the subject (and, in a thread, whose
+  message is under the head) fades into the head, with a `--line` rule under it, so nothing moves.
 - A thread (owner, 2026-10-29; laid out as canvas "Tern thread directions" A, 2026-10-30): every message is one
-  line, oldest first, on the page itself, under a heading for its day ("Today", "Yesterday", "Monday 26 Oct", `--t-xs`
-  uppercase with a `--line` rule); a line shows the time, as the day is above it. Their lines carry a 24 px avatar
+  line, oldest first, on the page itself; when it spans more than one day, under a quiet heading for each ("Today",
+  "Yesterday", "Monday 26 Oct", `--t-sm` in `--fg-2`), and a line shows the time. Their lines carry a 24 px avatar
   and their snippet in `--fg-1`; your own closed lines step back: "↳" in place of the avatar, "You" and the snippet in
   `--fg-2`. Only the newest starts open; the others open as the person goes (unread ones keep their dot). An open
-  message is a card on `--card` with a `--line` edge, `--r-lg`, a 32 px avatar. Quotes, signatures, Outlook's
+  message is not a card: its avatar (28 px) in the gutter, the name and "to you", the time at the right, its words. Quotes, signatures, Outlook's
   "From: … Sent:" block with what follows it, and company legal notices fold behind `···`.
-- The only message of a conversation takes the stage: a byline (40 px avatar, name, "to you · 2 hours ago") and
-  the body a size up (16 px / 1.7). Unread is a 6 px `--accent` dot after the name; your own messages have an
-  `--accent` ring on the avatar.
-- A click (or `o`) opens a line in place as a card, with "to you, Tom Berg · Tue 14 Oct, 14:02"; unread ones start
+- The only message of a conversation looks as an open one in a thread does. Unread is a 6 px `--accent` dot after the
+  name; your own messages have an `--accent` ring on the avatar.
+- A click (or `o`) opens a line in place, with "to you, Tom Berg · Tue 14 Oct, 14:02"; unread ones start
   open. A closed line the keys act on, and a hovered one, get `--soft-hover`; there is no accent bar.
-- Answering (canvas C's panel): right under the newest message a `--soft` panel, `--r-lg`: suggested replies when AI
-  is on (§ AI below), then a field-like Reply ("Reply to Mirela…" on `--card`, `--line-strong` edge, 40 px, its `R`
-  always shown), with Reply all and Forward beside it (their keys on hover). An inline reply takes its place.
+- Answering: one field at the foot, 44 px on `--card` with a `--line-strong` edge: "Reply to Mirela…", with Reply all and
+  Forward as words inside it (keys on hover). It stays in view while the mail scrolls under it. Suggested replies stand
+  above it when AI is on (§ AI below). An inline reply takes its place, New mail's own form in the column's width.
 - Focus mode (`Shift+F`): the conversation over the whole window with the list hidden, until `Shift+F` again.
 - Sender logos (Settings → Reading, off by default): a company's logo on white in place of initials, from its own
   website's declared icon, cached for 30 days; shared mail providers (Gmail, Outlook…) keep initials.
@@ -240,22 +247,21 @@ search field's placeholder is "Search" alone with the `/` keycap at its end (ide
   `src/fold.ts`: up to three short lines, no phone numbers, addresses or links). Plain text folds a signature from
   "-- ", or from a bare "--" or a sign-off line ("Srdačan pozdrav", "S poštovanjem", "Best regards"…) when only a
   few short lines follow; HTML from a "--" paragraph or Gmail's signature block.
-- **The brief** (2026-11-04, canvas "Tern summary directions", A + C with actionable facts; `Brief` in
-  `AiSummary.tsx`): one `--soft` card under the header, shown only when it has something.
-  - Its first line: coming back to a conversation that had unread mail as it opened and was read before, "3 new
-    since you read it" in `--accent` 600, then "· a question for you" (a `?` in a new message's own words;
-    `src/catchup.ts`) and Jump to it. On the right, with AI on, Explain it (`AI` keycap, `Shift S`).
-  - Asked, the AI's sentence in `--t-read` / `--fg-0`; the right side becomes More, Redo, Hide.
-  - Then a row each, on `--bg-0`: a tag (Asked of you on `--warn-soft`, Day / Due on `--accent-soft`, Place on
-    `--bg-2`, Decided on `--ok-soft`), the text, and what to do: Answer (`--accent`, opens a reply), Add task (when
-    Todoist is connected), Show; Snooze till then for a day; Map for a place. Without AI the rows are what this
-    computer found (`promises.ts`, `facts.ts`); once explained, the AI's facts take the place of the asks.
-  - Nothing found and nothing new: only Explain it, with no card.
-  - An "In Todoist · fri" pill (`--accent-soft`) under the subject once a task was made from the conversation.
+- **The brief** (2026-11-04, canvas "Tern summary directions"; plain rows since 2026-12-22; `Brief` in
+  `AiSummary.tsx`): lines under the subject, shown only when there is something.
+  - Coming back to a conversation that had unread mail as it opened and was read before: "3 new since you read it",
+    "· a question for you" (a `?` in a new message's own words; `src/catchup.ts`) and Jump to it, on `--soft`.
+  - Asked, the AI's sentence in `--t-read` / `--fg-0`, with More, Redo and Hide.
+  - Then a row each (`Lines`), no tags or cards: an icon in `--fg-2`, the text, and what to do as `--accent` words:
+    Answer, Add task (when Todoist is connected), Show; Snooze till then for a day; Map for a place. A day and a place
+    in the same mail are one row. Without AI the rows are what this computer found (`promises.ts`, `facts.ts`); once
+    explained, the AI's facts take the place of the asks.
+  - With AI on, Explain it (`Shift S`) at the right.
+  - "In Todoist, fri" under the subject once a task was made from the conversation.
 - Long conversations: past five earlier messages,
   the older read, closed lines (all but the last two, never an unread, open or focused one) wait behind
   "Earlier in this conversation · N messages" between two rules; a click, or `k` into them, brings them all out.
-- Attachments strip: file cards on `--soft`, with a type badge (PDF, XLSX…, coloured `--file-*`) or a picture preview once the file is on this computer, name, size and Save; clicking opens it.
+- Attachments: one line that wraps, each a small badge tinted with its kind (`--file-*`) or a picture preview once the file is on this computer, its name and size; clicking opens it, the arrow after it saves it.
 - Inline reply box at the bottom when replying (see Compose); `Esc` collapses it and keeps the draft.
 - AI (package 10, on request only, shown only when AI is on for the account; redesigned 2026-10-26 from the canvas
   "Tern AI redesign ideas", the owner's picks):
@@ -295,17 +301,15 @@ search field's placeholder is "Search" alone with the `/` keycap at its end (ide
 Picked from the canvas "Tern reading ideas" (R2, R5, R6), 2026-10-27, as a 260 px column inside the reading pane.
 Since 2026-10-30 (owner: one column, not two) it is the top of the companion (§4.2b): the open conversation draws
 it there (`src/components/Details.tsx`, portalled from ConversationView, which owns the facts, contents and marks).
-`i` shows or hides the companion. It shows what it found, then Your marks (with how marks are made when there are
-none).
+`i` shows or hides the companion. It shows what it found, then Your marks; an empty part is not drawn.
 
 - **In this message** (Settings → Reading → In this message, on by default), from the newest message's own words
   (no quote, no signature), found on this computer by `src/facts.ts`, in English and Bosnian/Croatian/Serbian:
   When (a day named in the text, with the times beside it; "Snooze until then" brings the mail back an hour before,
   or at 08:00 on a day with no time), Where (a street address; "Open the map" opens OpenStreetMap in the browser),
-  and codes to copy (booking, order, tracking, confirmation numbers). One card on `--bg-0` with a `--line` edge,
-  `--r-lg`, a row per fact split by `--line`: a 40 px tile on the left (the day as month over date on
-  `--accent-soft`, a map pin, a `#` for codes, on `--bg-2`), the value, and its action under it (a code's Copy on
-  the right).
+  and codes to copy (booking, order, tracking, confirmation numbers). A plain
+  row per fact: an icon in `--fg-2` (a calendar, a map pin, a `#` for codes), the value with what it is beside it,
+  and its action as an `--accent` word.
 - **Links** (up to 6, 12 in a newsletter; five shown, then "N more"): links that say what they are, one row each,
   its words in `--accent` and its host on the right; a click opens it in the browser. Left out: the quote and signature's links (seen before in a long
   thread), the footer's (unsubscribe, privacy, social), actions ("Read more", "Add article to Reader"), words used
@@ -450,12 +454,12 @@ Settings → Reading → Start of the day: the morning screen, or off. `g o` ope
   something waits, over the whole window. A 220 px band of Inbox Zero's sky (`.zero` colours, so it follows the
   mood; after 19:00 the night sky, with light text) with a sun or moon, the sea and two terns; a kicker (weekday,
   date · time) and a Source Serif 4 heading: "Good morning, Ada. A calm tide today." (calm ≤ 2 need you, steady
-  ≤ 6, busy past that). Under it three columns (one under 900 px) of cards on `--card`: **Needs you** (up to five,
-  the date in `--warn` past two days), **Waiting on others** (follow-ups with no answer) with **Came back today**
+  ≤ 6, busy past that). Under it three columns, 1.5 : 1 : 1 (one under 900 px), of rows with a hairline between: **Needs you** (up to five,
+  how long each has waited in `--fg-2`: "3 days", "2 weeks", `waitedFor`), **Waiting on others** (follow-ups with no answer) with **Came back today**
   (snoozes) under it, and **To read, when there's time** (the Read later shelf, then lists that wrote since; serif
-  titles, sender · minutes at 230 words a minute, the total in the heading). A card opens its conversation. A
-  sticky foot: "N came in since you were here · M went to Other", "Made on this computer from your mail.", Done
-  all N updates (`Shift E`) and Start with Marko (`Enter`, primary). `Esc` goes to the inbox. No AI.
+  titles, sender · minutes at 230 words a minute, the total in the heading). Each heading has its count. A row opens its conversation. A
+  sticky foot: "N came in since you were here", Done all N updates (`Shift E`) and Start with Marko (`Enter`), the
+  one filled button; keys on hover. `Esc` goes to the inbox. No AI.
 - **One at a time (A5)**: the conversations as a stack of cards on `--bg-2`: a header with "Your morning", "1 of
   5" and progress bars, a card (`--bg-0`, 14 px radius, `--shadow`, one card behind it) with the sender and how long
   it has waited, the subject, the newest message's words, its files, suggested replies when AI is on (`Q`, `1`–`3`),
@@ -470,36 +474,34 @@ Built 2026-10-29 from the design board "Tern design ideas" (owner's pick); one c
 conversation with `--shadow`), open until closed (`companion` setting). It opens and closes with `Ctrl+.`, `i` or
 the header's panel icon; a Note from the selection bar opens it with the note's field focused.
 
-- **The person card** (2026-11-04, canvas "Tern sidebar directions", the combined row): the newest sender who isn't
-  you, on a `--bg-0` card at the top of the column (`Store::person`, from this computer).
-  - Open: avatar, name and address, a fold chevron and ×; three tiles on `--bg-1` (from them, from you, how fast you
-    answer here, else their first mail); twelve month bars, this month in `--accent`; Important / Other / Blocked as
-    one control with the choice raised; "Write to {name}" (`--accent`) and Copy address.
-  - Folded (`Shift+I` or the chevron, the `companionFolded` setting, for every conversation): one row, the avatar,
-    the name, where their mail goes as a small tag before the counts, write, the chevron and ×.
-  - Waiting in New people (never folded): an amber edge and a New tag, then what helps decide, a dot each (`--ok`
+- **The person** (2026-11-04, canvas "Tern sidebar directions"; no card since 2026-12-22): the newest sender who isn't
+  you, at the top of the column (`Store::person`, from this computer): a 36 px avatar, the name and address, ×, then
+  Write and Copy address as `--accent` and `--fg-1` words and where their mail goes (Important ▾: Other, Blocked).
+  - Their counts ("713 from Ana, 3 from you, since Sep 2026" and twelve month bars, this month in `--accent`) are off
+    until asked for: `Shift+I` or the chevron that shows on hover, the `companionCounts` setting, for every
+    conversation.
+  - Waiting in New people: a New tag, then what helps decide, a dot each (`--ok`
     for what speaks for them, `--warn` for what doesn't): conversations since when and whether you answered,
     someone at their domain you write to (not webmail), a list or not. Then "Let {name} in", To Other and Block,
     each for all their mail; under a line, how many more wait and Next.
   - A list (List-Id or List-Unsubscribe on their newest mail): a List tag, "You open 7 of the last 10" with a meter,
     and the three-way control. No note and no files; "Tidy it" follows with "Archive the N unopened" (their unread
     conversations in an inbox, one undo) and Unsubscribe when the mail offers it. Recent becomes "Earlier issues".
-- **Your note** (people, not lists): "Add a note on {name}" as a dashed row until there is one, then a yellow card
-  with "only on this computer"; saved as it is typed (`person_notes`, schema v33), shown on every conversation with
-  them.
+- **The foot**: "+ Note" and, once Todoist is connected, "+ Task" as quiet words. A note opens as a field under the
+  person and stays there once written; saved as it is typed (`person_notes`, schema v33), only on this computer, shown
+  on every conversation with them. A list has no note.
+- A part with nothing in it is not drawn, heading included.
 - **Details**: §4.2a–c, what the newest message holds, links, a newsletter's parts and the person's marks.
 - **You owe / Owed to you** (the only place asks are listed), each shown only when it has something: what you were
   asked (`findAsks`) and what you said you'd do ("I'll…"), and the reverse. A card with a row each: a tick
   (`promisesDone`), the sentence (a click shows its message), who said it, and the due day as a `--warn` tag when the
   sentence names one. From the words, on this computer (`src/promises.ts`).
-- **Files**: every attachment in the conversation, newest first, in a card: a tile with its kind (PDF on
-  `--danger`, sheets on `--ok`, documents and pictures on `--accent-soft`), its name, who, when and its size; a click
-  opens it in Tern's viewer. When the person has more, "Here · 4 / With {name} · 23" switches to every file
+- **Files**: every attachment in the conversation, newest first, a line each: a small badge tinted with its kind, its
+  name and its size; a click opens it in Tern's viewer. When the person has more, "Here · 4 / With {name} · 23" switches to every file
   exchanged with them (`Store::person_files`): kind chips, month headings, the first eight then "Show all". A file
   from another conversation reads that message, then opens the same way.
-- **Recent with {name}**: up to four other conversations with the person in a card, each row opening it (click,
-  or Tab then Enter): an `--accent` unread dot, the subject (600 if unread), the date, and a line of the newest text;
-  the hovered row on `--bg-2`. The last row, "All mail from {name} · 37 →" in `--accent`, searches `from:` them.
+- **Recent with {name}**: up to four other conversations with the person, a line each (click, or Tab then Enter):
+  the subject (600 if unread) and the date. The last line, "All mail from {name}, 37", searches `from:` them.
   No AI in any of the above.
 - **Ask**, docked at the foot under a `--line`: one box (Enter asks) whose placeholder is a suggested
   question, a different one every 4 s from sixteen while the box is empty; Tab takes it (2026-11-04: two buttons
@@ -507,7 +509,7 @@ the header's panel icon; a Note from the selection bar opens it with the note's 
   so far and the question, redacted like a summary; never kept). The chat is drawn at the end of the column, which
   scrolls to it: answers stream in, each `[n]` becomes a chip ("Ana · Tue") that shows that message, and under each
   a receipt: provider, messages and characters sent, "nothing kept". Chats stay per conversation while Tern runs.
-  With AI off the foot says what Ask needs and links to Settings → AI; nothing is sent.
+  With AI off Ask is not there at all (2026-12-22).
 - **Planned for 2.0** (package 17, owner's pick 2026-11-02: canvas "Tern 2.0 screens", direction A):
   - The drop-down gains Blocked (section C).
   - **Tasks**, after the details, with "Todoist" at the right of its heading, only once Todoist is connected: a
@@ -525,6 +527,21 @@ the header's panel icon; a Note from the selection bar opens it with the note's 
     The sentence it came from is lit in the mail (`--accent-soft` with a 2 px `--accent` underline) while the box is
     open. Under it, "Also in this mail": the other asks and dates, each with Use.
   - Ask and promise rows get **+ Task** (a small `--card` button); a row already in Todoist shows its task instead.
+
+### 4.7b Files and Paper trail
+
+Two screens over the list, from the sidebar (2.6.0; quieter since 2026-12-22, canvas "Tern quieter screens").
+
+- Both: the head has a back arrow, the name and Search as a word that widens when it has the focus. Filters are words
+  with a chevron ("Any time", "From anyone"); one that is set turns `--accent-soft` with a × to clear it. A menu lines
+  up with its word, and with its right side near the window's edge. The selected row is `--bg-3`. No footer.
+- **Files**: under day headings, 52 px rows: a tile tinted with the kind, the name over who and the subject, the size
+  and the time. Beside it the preview: the file, its name once, Open and Save as words and Show as the one button,
+  then the mail it came in with "Show its mail". Or a grid.
+- **Paper trail**: the total in the main currency at 28 px, under it the other currencies and how many papers; a bar a
+  month in `--bg-3`, this month (or the picked one) in `--accent`. Then a table with no rules: Date, From, What, Kind,
+  Reference, Amount, grouped by month or by sender (a menu at the right of the filters). How amounts are read and
+  "Check amounts…" are a quiet last line.
 
 ### 4.8 Settings (`Ctrl+,`)
 

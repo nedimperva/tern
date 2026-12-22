@@ -346,7 +346,6 @@ function Main() {
               requestAnimationFrame(() => document.querySelector(`[data-message="${id}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" }));
             }}
             onClose={toggleCompanion}
-            onOpenAi={() => setSettingsOpen("AI")}
           />
         </Suspense>
       </Show>
