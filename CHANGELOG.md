@@ -7,7 +7,9 @@ every release needs one here before it is tagged.
 
 ## [Unreleased]
 
-Quieter screens: the same app with less on it. New mail is as it was.
+## [2.7.0] - 2026-12-22
+
+Quieter screens: the same app with less on it, and long lists that stay where you scrolled. New mail is as it was.
 
 ### Changed
 
@@ -888,7 +890,8 @@ The Linux private alpha, and the first installers built from a version tag.
 - Mail HTML renders sandboxed without scripts; remote images wait until you load them.
 - Passwords live only in the system keyring.
 
-[Unreleased]: https://github.com/nedimperva/tern/compare/v2.6.1...HEAD
+[Unreleased]: https://github.com/nedimperva/tern/compare/v2.7.0...HEAD
+[2.7.0]: https://github.com/nedimperva/tern/compare/v2.6.1...v2.7.0
 [2.6.1]: https://github.com/nedimperva/tern/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/nedimperva/tern/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/nedimperva/tern/compare/v2.4.0...v2.5.0
