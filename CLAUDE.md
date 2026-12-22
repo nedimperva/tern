@@ -43,6 +43,9 @@ decisions that aren't visible from the code.
   column without tabs; a thread has day headings, quiet own lines and an answer panel; signatures fold to one line.
   The line above the inbox is gone (`g o` opens the morning screen). Word patterns in `src/facts.ts` and
   `src/promises.ts` use Unicode-aware edges: `\b` takes č/š/ž for gaps between words.
+  Quieter screens (2026-12-22, branch `sprint/08-quieter-screens`, canvas "Tern quieter screens"): every screen but New
+  mail (owner: it stays as it was) follows the Quiet rules in ui.md §1. The `…` menu's lines are in `src/app/menu.ts`,
+  list dates in `src/listDays.ts`; the setting `companionCounts` replaced `companionFolded`.
   Send as (2026-10-31, schema v30): an account's aliases (`account_aliases`, `AccountConfig::aliases`) go out
   through its own SMTP sign-in; `Draft::from` picks one, replies start from the alias the mail went to. SQL that
   asks "did the person send this?" uses `MINE_M`, never `a.email` alone.

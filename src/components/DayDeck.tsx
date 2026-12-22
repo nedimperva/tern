@@ -1,7 +1,7 @@
 import { createEffect, createResource, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { api, type ThreadMessage, type ThreadRow } from "../api";
 import { askReplies, suggestions } from "../ai";
-import { waitingSince } from "../day";
+import { waitingSince } from "../listDays";
 import { typing } from "../keys";
 import { aiOn } from "../settings";
 import { AiReplies } from "./AiReplies";

@@ -4,17 +4,16 @@
 import { createSignal, For, type JSX, onCleanup, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { type DateRange, dayKey, monthGrid, PRESETS, type Preset, parseDay, rangeLabel } from "../dateRange";
-import { Icon, type IconName } from "./Icon";
+import { Icon } from "./Icon";
 
 /** A chip's panel is open: the screen leaves Esc and the arrows to it. */
 export const [chipOpen, setChipOpen] = createSignal(false);
 
 export function Chip(props: {
   label: string;
-  /** Something other than "all" is picked: the chip is blue and can be cleared. */
+  /** Something other than "all" is picked: the word becomes a blue chip and can be cleared. */
   set: boolean;
   onClear?: () => void;
-  icon?: IconName;
   /** The panel; `close` puts it away (after a single choice). */
   children: (close: () => void) => JSX.Element;
 }) {
@@ -42,9 +41,12 @@ export function Chip(props: {
   };
   const show = () => {
     const r = button.getBoundingClientRect();
-    setPlace({ left: Math.max(8, Math.min(r.left, window.innerWidth - 500)), top: r.bottom + 6 });
+    setPlace({ left: r.left, top: r.bottom + 6 });
     setOpen(true);
     setChipOpen(true);
+    // Beside the window's edge the panel lines up with the chip's right side; only its own width says when.
+    const width = panel?.offsetWidth ?? 0;
+    if (r.left + width > window.innerWidth - 8) setPlace((p) => ({ ...p, left: Math.max(8, r.right - width) }));
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("pointerdown", onOutside, true);
     queueMicrotask(() => panel?.querySelector<HTMLElement>("input, button")?.focus());
@@ -61,7 +63,6 @@ export function Chip(props: {
         aria-haspopup="dialog"
         onClick={() => (open() ? close() : show())}
       >
-        <Show when={props.icon}>{(i) => <Icon name={i()} size={13} />}</Show>
         {props.label}
         <Show when={!(props.set && props.onClear)}>
           <Icon name="chevron-down" size={13} />

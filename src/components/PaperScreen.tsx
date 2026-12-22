@@ -13,7 +13,7 @@ import { showToast } from "../app/toast";
 import { type DateRange, rangeLabel, span } from "../dateRange";
 import { moneyText, type Paper, type PaperKind, readPaper, repeating, sums, sumsText, toCsv } from "../paper";
 import { setSetting, settings } from "../settings";
-import { when } from "./ConversationRow";
+import { when } from "../listDays";
 import { Chip, Choices, chipOpen, DatePanel, Ticks } from "./Filters";
 import { Icon } from "./Icon";
 
@@ -153,10 +153,12 @@ export function PaperScreen() {
     });
   });
   const top = createMemo(() => Math.max(1, ...bars().map((b) => b.main)));
-  /** What the shown rows come to, under the month or span they are from. */
+  /** What the shown rows come to, and the month or span they are from. */
   const headline = createMemo(() => {
     const m = month();
-    return { title: m === null ? rangeLabel(range()) : monthName(m), all: sums(shown()), count: shown().length };
+    // "39 papers in the last 12 months", "in December", else the days as the filter says them.
+    const over = m !== null ? `in ${monthName(m)}` : range().kind === "12months" ? "in the last 12 months" : `· ${rangeLabel(range())}`;
+    return { over, all: sums(shown()), count: shown().length };
   });
 
   const dismissPaper = (i: Item | undefined) => {
@@ -296,15 +298,14 @@ export function PaperScreen() {
         </button>
         <h1>Paper trail</h1>
         <span class="spacer" />
-        <label class="screen-find">
-          <Icon name="search" size={14} />
-          <input ref={search} placeholder="Find by sender, subject or reference" value={typed()} onInput={(e) => setTyped(e.currentTarget.value)} aria-label="Find a paper" />
-          <kbd>/</kbd>
+        <label class="screen-find" title="Find by sender, subject or reference (/)">
+          <Icon name="search" size={15} />
+          <input ref={search} placeholder="Search" value={typed()} onInput={(e) => setTyped(e.currentTarget.value)} aria-label="Find a paper" />
         </label>
         <Show when={aiAllowed()}>
           <button
             type="button"
-            class="screen-button ai-check"
+            class="screen-button quiet ai-check"
             onClick={() => void checkWithAi()}
             disabled={!flat().length || checkingAi()}
             title="Ask AI to drop non-invoices (bank statements, credit offers, reminders) and verify amounts"
@@ -312,22 +313,16 @@ export function PaperScreen() {
             <Icon name="sparkles" size={14} /> {checkingAi() ? "Checking…" : "Check with AI"}
           </button>
         </Show>
-        <button type="button" class="screen-button" onClick={() => void exportCsv()} disabled={!flat().length}>
+        <button type="button" class="screen-button quiet" onClick={() => void exportCsv()} disabled={!flat().length}>
           <Icon name="download" size={14} /> Export CSV
         </button>
       </header>
 
       <div class="paper-summary">
         <div class="total">
-          <div class="label">{headline().title}</div>
           <div class="big">{headline().all.length ? moneyText(headline().all[0][1], headline().all[0][0]) : "Nothing"}</div>
           <div class="label">
-            {headline()
-              .all.slice(1)
-              .map(([c, n]) => `+ ${moneyText(n, c)}`)
-              .join(" · ")}
-            {headline().all.length > 1 ? " · " : ""}
-            {headline().count} {headline().count === 1 ? "paper" : "papers"}
+            {[...headline().all.slice(1).map(([c, n]) => moneyText(n, c)), `${headline().count} ${headline().count === 1 ? "paper" : "papers"} ${headline().over}`].join(", ")}
           </div>
         </div>
         <fieldset class="chart">
@@ -337,7 +332,7 @@ export function PaperScreen() {
               <button
                 type="button"
                 class="bar"
-                classList={{ on: month() === b.k, empty: !b.rows.length }}
+                classList={{ on: month() === null ? b.k === monthKey(Date.now() / 1000) : month() === b.k, empty: !b.rows.length }}
                 aria-pressed={month() === b.k}
                 title={`${monthName(b.k)}: ${b.rows.length ? sumsText(b.rows) || `${b.rows.length} without an amount` : "nothing"}`}
                 onClick={() => setMonth(month() === b.k ? null : b.k)}
@@ -353,7 +348,6 @@ export function PaperScreen() {
       <div class="screen-chips">
         <Chip
           label={month() !== null ? monthName(month()!) : rangeLabel(range())}
-          icon="calendar"
           set={month() !== null || range().kind !== "12months"}
           onClear={() => (setMonth(null), setRange({ kind: "12months" }))}
         >
@@ -374,7 +368,7 @@ export function PaperScreen() {
           {(done) => <Choices items={AMOUNTS} value={amount()} onChange={(v) => (setAmount(v), done())} />}
         </Chip>
         <button type="button" class="chip" classList={{ set: repeatsOnly() }} aria-pressed={repeatsOnly()} onClick={() => setRepeatsOnly(!repeatsOnly())} title="Senders whose papers come in three or more months">
-          <Icon name="repeat" size={13} /> Repeats
+          Repeats
         </button>
         <Show when={anySet()}>
           <button type="button" class="link clear" onClick={clearAll}>
@@ -388,26 +382,30 @@ export function PaperScreen() {
             onClick={restoreHidden}
             title="Show papers and senders you dismissed again"
           >
-            {hiddenCount() > 0 ? `${hiddenCount()} hidden · Restore` : "Restore hidden"}
+            {hiddenCount() > 0 ? `Restore ${hiddenCount()} hidden` : "Restore hidden"}
           </button>
         </Show>
         <span class="chips-end">
-          <span class="segmented">
-            <button type="button" aria-pressed={!bySender()} classList={{ on: !bySender() }} onClick={() => setSetting("paperBy", "month")}>
-              By month
-            </button>
-            <button type="button" aria-pressed={bySender()} classList={{ on: bySender() }} onClick={() => setSetting("paperBy", "sender")}>
-              By sender
-            </button>
-          </span>
+          <Chip label={bySender() ? "By sender" : "By month"} set={false}>
+            {(done) => (
+              <Choices
+                items={[
+                  { value: "month", label: "By month" },
+                  { value: "sender", label: "By sender" },
+                ]}
+                value={settings.paperBy}
+                onChange={(v) => (setSetting("paperBy", v as typeof settings.paperBy), done())}
+              />
+            )}
+          </Chip>
         </span>
       </div>
 
       <div class="ledger-head" aria-hidden="true">
         <span>Date</span>
-        <span>Kind</span>
         <span>From</span>
         <span>What</span>
+        <span>Kind</span>
         <span>Reference</span>
         <span class="amount">Amount</span>
       </div>
@@ -421,12 +419,11 @@ export function PaperScreen() {
                     {g.title}
                     <Show when={bySender() && repeats().has(g.title)}>
                       <span class="repeats" title="Comes every month">
-                        <Icon name="repeat" size={12} />
+                        <Icon name="repeat" size={11} />
                       </span>
                     </Show>
                     <span class="n">
-                      {" "}
-                      · {g.rows.length} {g.rows.length === 1 ? "paper" : "papers"}
+                      , {g.rows.length} {g.rows.length === 1 ? "paper" : "papers"}
                     </span>
                   </span>
                   <span class="sum">{sumsText(g.rows)}</span>
@@ -444,16 +441,16 @@ export function PaperScreen() {
                       onDblClick={() => openMail(i)}
                     >
                       <span class="date">{when(i.row.date)}</span>
-                      <span class={`kind ${i.paper.kind.toLowerCase()}`}>{i.paper.kind}</span>
                       <span class="from">
                         {i.from}
                         <Show when={repeats().has(i.from)}>
                           <span class="repeats" title="Comes every month">
-                            <Icon name="repeat" size={12} />
+                            <Icon name="repeat" size={11} />
                           </span>
                         </Show>
                       </span>
                       <span class="what">{i.row.subject || "(no subject)"}</span>
+                      <span class="kind">{i.paper.kind}</span>
                       <span class="ref">{i.paper.reference ?? ""}</span>
                       <span class="amount">{i.paper.amount != null && i.paper.currency ? moneyText(i.paper.amount, i.paper.currency) : ""}</span>
                       <span class="ledger-actions">
@@ -488,15 +485,12 @@ export function PaperScreen() {
               </>
             )}
           </For>
+          <Show when={flat().length}>
+            <p class="quiet found">Read on this computer from the mail. Check amounts before you rely on them.</p>
+          </Show>
         </Show>
       </div>
 
-      <footer class="screen-foot">
-        <span>
-          <kbd>↑</kbd> <kbd>↓</kbd> move · <kbd>Enter</kbd> open its mail · <kbd>Del</kbd> not a paper · <kbd>Esc</kbd> back to the mail
-        </span>
-        <span class="quiet">Read on this computer from the mail. Check amounts before you rely on them.</span>
-      </footer>
     </section>
   );
 }

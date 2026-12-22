@@ -1,26 +1,12 @@
 import { createSignal, For, Show } from "solid-js";
 import { oneTimeCode } from "../facts";
 import { litPieces } from "../hits";
+import { underHeading, when } from "../listDays";
 import { Icon } from "./Icon";
 import type { ThreadRow } from "../api";
 import { labelColour } from "../colours";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" });
-const dayMonth = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
-
-/** A list date: the time today, the weekday within the last six days, day and month this year, else the year. */
-export function when(seconds: number): string {
-  // A message with no Date header, from before the server's date stood in for it.
-  if (seconds <= 0) return "(no date)";
-  const d = new Date(seconds * 1000);
-  const now = new Date();
-  if (d.toDateString() === now.toDateString()) return time.format(d);
-  const days = (now.getTime() - d.getTime()) / 86_400_000;
-  if (days < 6) return weekday.format(d);
-  if (d.getFullYear() === now.getFullYear()) return dayMonth.format(d);
-  return String(d.getFullYear());
-}
 
 const dayTime = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
 const dateTime = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
@@ -59,6 +45,8 @@ export function ConversationRow(props: {
   selected: boolean;
   /** The list is beside an open conversation: no room for the snippet. */
   narrow: boolean;
+  /** The list has day headings, so a row under one says its time, not its day again. */
+  dated?: boolean;
   /** Its newest message is someone else's and waits on the person (the start of the day). */
   needsYou?: boolean;
   onClick: (e: MouseEvent) => void;
@@ -130,21 +118,43 @@ export function ConversationRow(props: {
         <Show when={!props.narrow && props.row.snippet}>
           <span class="snippet">{lit(props.row.snippet)}</span>
         </Show>
-        {/* Labels after the words, so subjects and snippets start in one column and the labels make one of their
-            own at the end of the row (idea 96). Beside a mail there is no snippet: they follow the subject. */}
-        <Show when={props.row.labels?.length}>
+        {/* Labels after the words, in a column of their own at the end of the row (idea 96). Beside a mail there is
+            no room for their names: a dot each, the name on hover. */}
+        <Show when={props.row.labels?.length || code()}>
           <span class="labels">
-            <For each={props.row.labels!.slice(0, 2)}>
+            <For each={props.row.labels?.slice(0, 2)}>
               {(l) => (
-                <span class="label-chip" style={{ "--label": labelColour(l) }}>
-                  {l}
+                <span class="label-chip" style={{ "--label": labelColour(l) }} title={l}>
+                  <span class="name">{l}</span>
                 </span>
               )}
             </For>
-            <Show when={props.row.labels!.length > 2}>
-              <span class="label-chip" title={props.row.labels!.slice(2).join(", ")}>
+            <Show when={(props.row.labels?.length ?? 0) > 2}>
+              <span class="label-chip rest" title={props.row.labels!.slice(2).join(", ")}>
                 +{props.row.labels!.length - 2}
               </span>
+            </Show>
+            <Show when={code()}>
+              {(c) => (
+                <button
+                  type="button"
+                  class="chip code"
+                  tabIndex={-1}
+                  title="Copy the sign-in code"
+                  onMouseDown={(e) => (e.stopPropagation(), e.preventDefault())}
+                  onDblClick={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void navigator.clipboard.writeText(c()).then(() => {
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 1500);
+                    }, () => {});
+                  }}
+                >
+                  <Icon name={copied() ? "check" : "copy"} size={12} />
+                  {copied() ? "Copied" : c()}
+                </button>
+              )}
             </Show>
           </span>
         </Show>
@@ -161,28 +171,6 @@ export function ConversationRow(props: {
           </span>
         </Show>
       </span>
-      <Show when={code()}>
-        {(c) => (
-          <button
-            type="button"
-            class="chip code"
-            tabIndex={-1}
-            title="Copy the sign-in code"
-            onMouseDown={(e) => (e.stopPropagation(), e.preventDefault())}
-            onDblClick={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation();
-              void navigator.clipboard.writeText(c()).then(() => {
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              }, () => {});
-            }}
-          >
-            <Icon name={copied() ? "check" : "copy"} size={12} />
-            {copied() ? "Copied" : c()}
-          </button>
-        )}
-      </Show>
       <Show when={props.row.fromServer}>
         <span class="chip from-server" title="Found by the server's search; its text is on its way to this computer">
           From the server
@@ -226,7 +214,7 @@ export function ConversationRow(props: {
       <Show when={props.minutes}>
         {(m) => <span class="chip read-time">{m()} min read</span>}
       </Show>
-      <Show when={props.row.snoozedUntil} fallback={<span class="date">{when(props.row.date)}</span>}>
+      <Show when={props.row.snoozedUntil} fallback={<span class="date">{(props.dated ? underHeading : when)(props.row.date)}</span>}>
         {(due) => (
           <span class="date snoozed" title="Snoozed until then">
             <Icon name="clock" size={12} />

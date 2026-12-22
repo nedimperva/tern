@@ -43,7 +43,7 @@ export type Settings = {
   /** The companion column is open beside a conversation (`Ctrl+.`, `i`). */
   companion: boolean;
   /** The companion's person card folded to one row (`Shift+I`), for every conversation. */
-  companionFolded: boolean;
+  companionCounts: boolean;
   /** Promises ticked off in the companion, by key (`src/promises.ts`). */
   promisesDone: string[];
   /** A soft wing beat when mail leaves the outbox. */
@@ -161,7 +161,7 @@ export const DEFAULTS: Settings = {
   notify: true,
   wingBeat: false,
   companion: false,
-  companionFolded: false,
+  companionCounts: false,
   promisesDone: [],
   notifyOther: false,
   quietFrom: "",

@@ -30,8 +30,9 @@ import { aiOn, isDark, setSetting, settings } from "../settings";
 import { ownLanguage, Translation } from "./Translation";
 import { GroupDialog } from "./GroupDialog";
 import { showToast } from "../app/toast";
-import { when } from "./ConversationRow";
-import { ActionMenu, type MenuItem } from "./ActionMenu";
+import { when } from "../listDays";
+import type { MenuItem } from "../app/menu";
+import { ActionMenu } from "./ActionMenu";
 import { AiReplies } from "./AiReplies";
 import { Brief } from "./AiSummary";
 import { taskRows } from "../app/tasks";
@@ -613,7 +614,7 @@ function size(bytes: number): string {
   return `${(bytes / 1_000_000).toFixed(1)} MB`;
 }
 
-/** One file as a card: a picture of it when it is an image already on this computer, else a badge of its type.
+/** One file, its badge and its name on a line: a picture of it when it is an image already on this computer, else a badge of its type.
  * Opening it downloads it the first time; a preview never does. */
 function FileCard(props: { message: ThreadMessage; index: number; busy: boolean; onOpen: () => void; onSave: () => void }) {
   const file = () => props.message.attachments[props.index];
@@ -623,15 +624,12 @@ function FileCard(props: { message: ThreadMessage; index: number; busy: boolean;
   );
   const type = () => kind(file().name, file().mime);
   return (
-    <span class="file-card" classList={{ busy: props.busy }} title={file().mime}>
-      <button type="button" class="open" onClick={props.onOpen} title={`View ${file().name} (V)`}>
-        <Show when={preview()} fallback={<span class={`badge ${type().tone}`}>{type().label}</span>}>
+    <span class="file-card" classList={{ busy: props.busy }}>
+      <button type="button" class="open" onClick={props.onOpen} title={`View ${file().name}, ${size(file().size)} (V)`}>
+        <Show when={preview()} fallback={<span class={`badge kind-tone ${type().tone}`}>{type().label.slice(0, 3)}</span>}>
           {(src) => <img class="thumb" src={src()} alt="" />}
         </Show>
-        <span class="meta">
-          <span class="name">{file().name}</span>
-          <span class="size">{props.busy ? "Getting it…" : size(file().size)}</span>
-        </span>
+        <span class="name">{props.busy ? "Getting it…" : file().name}</span>
       </button>
       <button type="button" class="save" onClick={props.onSave} aria-label={`Save ${file().name}`} title="Save">
         <Icon name="download" size={14} />
@@ -640,7 +638,7 @@ function FileCard(props: { message: ThreadMessage; index: number; busy: boolean;
   );
 }
 
-/** The files of a received message: a card opens one in the viewer, the arrow beside it saves it. */
+/** The files of a received message, in a line: one opens in the viewer, the arrow beside it saves it. */
 function Attachments(props: { message: ThreadMessage; onView: (index: number) => void }) {
   const [busy, setBusy] = createSignal<number | null>(null);
   const [problem, setProblem] = createSignal("");
@@ -748,8 +746,12 @@ function dayHeading(seconds: number): string {
   return (d.getFullYear() === new Date().getFullYear() ? dayName : dayNameYear).format(d);
 }
 
-/** "Mon 26 Oct – Tue 27 Oct", or the one day. */
+/** "Mon 26 Oct – Tue 27 Oct", or the one day ("today" when it is). */
 function span(from: number, to: number): string {
+  if (startOfDay(from) === startOfDay(to)) {
+    const day = dayHeading(from);
+    return day === "Today" || day === "Yesterday" ? day.toLowerCase() : day;
+  }
   const a = shortDay.format(new Date(from * 1000));
   const b = shortDay.format(new Date(to * 1000));
   return a === b ? a : `${a} – ${b}`;
@@ -940,27 +942,12 @@ export function ConversationView(props: {
   );
   const subject = () => props.messages[0]?.subject || "(no subject)";
   const names = createMemo(() => new Map(props.messages.map((m) => [m.fromAddr.toLowerCase(), m.fromName] as const)));
-  /** Who wrote, in order: "Ana Rossi, Tom Berg, you" (you read best last), or first names only ("Ana, Tom, you"). */
-  const peopleSaid = (short: boolean) => {
-    const out: string[] = [];
-    for (const m of props.messages) {
-      const full = props.mine(m.fromAddr) ? "you" : m.fromName || m.fromAddr;
-      const name = short && full !== "you" ? (m.fromName ? m.fromName.split(/\s+/)[0] : m.fromAddr.split("@")[0]) : full;
-      if (!out.includes(name)) out.push(name);
-    }
-    out.sort((a, b) => Number(a === "you") - Number(b === "you"));
-    return out.length > 4 ? `${out.slice(0, 3).join(", ")} and ${out.length - 3} others` : out.join(", ");
-  };
-  const people = createMemo(() => peopleSaid(false));
-  // The line under the subject drops whole parts when it runs out of room (idea 93), never half a word: first the
-  // days, then the surnames, then the count. Only the shortest is cut at its end, as a last resort.
+  // The line under the subject: how many messages, over which days. Who wrote is beside each message below. It drops
+  // the days when it runs out of room (idea 93), never half a word.
   const saidVariants = createMemo(() => {
     const count = `${props.messages.length} messages`;
     const days = props.messages.length ? span(props.messages[0].date, last().date) : "";
-    if (settings.companion) return [`${count} · ${days}`, count];
-    const full = people();
-    const short = peopleSaid(true);
-    return [`${full} · ${count} · ${days}`, `${full} · ${count}`, `${short} · ${count}`, short];
+    return [`${count}, ${days}`, count];
   });
   let said: HTMLSpanElement | undefined;
   const fitSaid = () => {
@@ -978,12 +965,6 @@ export function ConversationView(props: {
     queueMicrotask(() => el.parentElement && room.observe(el.parentElement));
     onCleanup(() => room.disconnect());
   };
-  /** The first message of each sender, for the avatars under the subject. */
-  const senders = createMemo(() => {
-    const seen = new Set<string>();
-    return props.messages.filter((m) => !seen.has(m.fromAddr.toLowerCase()) && seen.add(m.fromAddr.toLowerCase())).slice(0, 4);
-  });
-
   // What each message would fetch from the web, its tracking pixels already taken out. Worked out here rather than
   // in each body, so the header can say what was blocked across the conversation.
   const webs = createMemo(() => {
@@ -1054,32 +1035,28 @@ export function ConversationView(props: {
   const menu = () => {
     const sender = privacy().sender;
     // The view toggles are here too, so they still reach when a narrow header folds them away (idea 75).
-    const items = [
+    // Order inside each submenu: what is there for every mail last.
+    const items: MenuItem[] = [
       ...props.menu(),
-      ...(designed().size ? [{ name: reading() ? "Show the original look" : "Reading view", group: "view", run: () => setReading(!reading()) }] : []),
-      ...(listMail() && !left() ? [{ name: "Unsubscribe", group: "view", run: () => void unsubscribe() }] : []),
-      { name: "Show original", group: "view", run: () => setOriginal(last() ?? null) },
-      ...(everyone().length > 1 ? [{ name: "Save these people as a group…", group: "view", run: () => setGrouping(true) }] : []),
+      ...(designed().size ? [{ name: reading() ? "Original look" : "Reading view", keys: "Shift B", sub: "View", run: () => setReading(!reading()) }] : []),
+      { name: "Show original", sub: "View", run: () => setOriginal(last() ?? null) },
       ...(last() && aiOn("summaries", last().accountId)
-        ? [{ name: `Translate to ${settings.translateTo || ownLanguage()}`, group: "view", run: () => setTranslating(last().id) }]
+        ? [{ name: `Translate to ${settings.translateTo || ownLanguage()}`, sub: "View", run: () => setTranslating(last().id) }]
         : []),
+      ...(listMail() && !left() ? [{ name: "Unsubscribe", keys: "Ctrl U", sub: "Sender", run: () => void unsubscribe() }] : []),
+      ...(everyone().length > 1 ? [{ name: "Save these people as a group…", sub: "Sender", run: () => setGrouping(true) }] : []),
     ];
     const trusted = last() && settings.imagesFrom.includes(last().fromAddr.toLowerCase()) ? last().fromAddr.toLowerCase() : null;
     if (trusted) {
-      return [
-        ...items,
-        {
-          name: "Ask before loading this sender's images",
-          group: "view",
-          run: () => setSetting("imagesFrom", settings.imagesFrom.filter((a) => a !== trusted)),
-        },
-      ];
+      items.push({
+        name: "Ask before loading this sender's images",
+        sub: "Sender",
+        run: () => setSetting("imagesFrom", settings.imagesFrom.filter((a) => a !== trusted)),
+      });
+    } else if (sender) {
+      items.push({ name: "Always load images from this sender", sub: "Sender", run: () => setSetting("imagesFrom", [...settings.imagesFrom, sender.toLowerCase()]) });
     }
-    if (!sender) return items;
-    return [
-      ...items,
-      { name: "Always load images from this sender", group: "view", run: () => setSetting("imagesFrom", [...settings.imagesFrom, sender.toLowerCase()]) },
-    ];
+    return items;
   };
 
   /** A newsletter: mail its sender designed, sent to a list. It opens as sent unless Settings → Reading asks for
@@ -1313,9 +1290,10 @@ export function ConversationView(props: {
       )}
     </Show>
   );
-  /** The day's heading above the message at `i`, when it is the first of its day. */
+  /** The day's heading above the message at `i`, when it is the first of its day. All on one day, the line under the
+   * subject has said which. */
   const dayOf = (i: number) =>
-    i === 0 || startOfDay(props.messages[i - 1].date) !== startOfDay(props.messages[i].date) ? dayHeading(props.messages[i].date) : null;
+    startOfDay(props.messages[0].date) === startOfDay(last().date) ? null : i === 0 || startOfDay(props.messages[i - 1].date) !== startOfDay(props.messages[i].date) ? dayHeading(props.messages[i].date) : null;
 
   // The full header scrolls away with the messages; once the subject is out of view it fades into the pane's head,
   // which is there all along, so nothing moves as it comes and goes.
@@ -1362,6 +1340,11 @@ export function ConversationView(props: {
   });
 
   const name = (m: ThreadMessage) => (props.mine(m.fromAddr) ? "You" : m.fromName || m.fromAddr);
+  /** Who a message went to and, from two minutes up, how long it takes to read. */
+  const toLine = (m: ThreadMessage) => {
+    const read = m === last() ? minutes() : 0;
+    return [recipients(m.toAddrs, props.mine, names()), read >= 2 ? `${read} min read` : ""].filter(Boolean).join(" · ");
+  };
   const sender = (m: ThreadMessage) => (
     <PersonCard
       name={m.fromName}
@@ -1383,13 +1366,12 @@ export function ConversationView(props: {
           <div class="end">
             <button class="start" title="Reply (R)" onClick={() => props.onReply(m(), "reply")}>
               <span>{props.mine(m().fromAddr) ? "Reply…" : `Reply to ${m().fromName || m().fromAddr}…`}</span>
-              <kbd>R</kbd>
             </button>
             <button class="link" title="Reply all (Enter)" onClick={() => props.onReply(m(), "replyAll")}>
-              Reply all <kbd>↵</kbd>
+              Reply all
             </button>
             <button class="link" title="Forward (F)" onClick={() => props.onReply(m(), "forward")}>
-              Forward <kbd>F</kbd>
+              Forward
             </button>
           </div>
         </div>
@@ -1415,23 +1397,6 @@ export function ConversationView(props: {
           <Show when={privacy().trackers}>{privacy().trackers}</Show>
         </button>
       </Show>
-      <Show when={minutes() >= 2 && !reader()}>
-        <span class="tool extra" role="img" data-tip={`${minutes()} min read`} aria-label={`${minutes()} min read`}>
-          <Icon name="clock" size={15} />
-        </span>
-      </Show>
-      <Show when={designed().size && !reader()}>
-        <button
-          class="tool extra"
-          classList={{ on: reading() }}
-          aria-pressed={reading()}
-          data-tip={reading() ? "Show the original" : "Reading view: the words and pictures in Tern's type"}
-          aria-label="Reading view"
-          onClick={() => setReading(!reading())}
-        >
-          <Icon name="book-open" size={15} />
-        </button>
-      </Show>
       <button
         class="tool"
         classList={{ on: settings.companion }}
@@ -1442,14 +1407,10 @@ export function ConversationView(props: {
       >
         <Icon name="panel-right" size={15} />
       </button>
-      <Show when={listMail()}>
-        <button class="tool extra" data-tip={left() || "Unsubscribe from this list (Ctrl+U)"} aria-label={left() || "Unsubscribe"} onClick={() => void unsubscribe()}>
-          <Icon name={left() ? "check" : "mail-x"} size={15} />
-        </button>
-      </Show>
-      <span class="vsep" />
-      <button class="primary" onClick={props.onDone}>
-        Done <kbd>E</kbd>
+      {/* Quiet: the one filled button on this screen is Send. */}
+      <button class="tool done" data-tip="Done (E)" onClick={props.onDone}>
+        <Icon name="check" size={15} />
+        Done
       </button>
       <ActionMenu items={menu} />
     </div>
@@ -1460,7 +1421,7 @@ export function ConversationView(props: {
       {/* The pane's head, as high as the list's and the sidebar's (canvas "Tern toolbar directions", B): back, then
           the subject once its heading has scrolled away, then the tools. It stays at the top while the mail scrolls,
           and its empty part drags the window (Windows). */}
-      <div class="conv-head" data-tauri-drag-region="deep">
+      <div class="conv-head" classList={{ over: compact() }} data-tauri-drag-region="deep">
         <button class="tool back" title="Back to the list (Esc)" aria-label="Back to the list" onClick={props.onClose}>
           <Icon name="arrow-left" size={16} />
         </button>
@@ -1497,11 +1458,6 @@ export function ConversationView(props: {
             <Show when={props.labels.length && (stage() || !props.messages.length)}>{labelChips()}</Show>
             <Show when={!stage() && props.messages.length > 0}>
               <div class="people">
-                <Show when={!settings.companion}>
-                  <span class="stack">
-                    <For each={senders()}>{(m) => <Avatar addr={m.fromAddr} name={m.fromName} />}</For>
-                  </span>
-                </Show>
                 <span class="said" ref={watchSaid} />
                 <Show when={props.labels.length}>{labelChips()}</Show>
               </div>
@@ -1548,9 +1504,7 @@ export function ConversationView(props: {
                         {(run) => (
                           <div class="tucked-group">
                             <button type="button" class="tucked" onClick={() => setAllLines(true)}>
-                              <span class="rule" />
-                              Earlier in this conversation · {run().length} {run().length === 1 ? "message" : "messages"}
-                              <span class="rule" />
+                              Earlier in this conversation, {run().length} messages
                             </button>
                             {/* What waits there, a line each: who, the words of their own, when. No AI: the text
                                 itself, its quote and signature left out (owner, 2026-11-10). */}
@@ -1610,9 +1564,7 @@ export function ConversationView(props: {
                             <span class="draft-label">Draft · R to continue</span>
                           </Show>
                           <Show when={open()} fallback={<span class="snippet">{lineOf(m)}</span>}>
-                            <span class="detail" title={`${full(m.date)} · ${ago(m.date)}`}>
-                              {[recipients(m.toAddrs, props.mine, names()), stamp(m.date)].filter(Boolean).join(" · ")}
-                            </span>
+                            <span class="detail">{toLine(m)}</span>
                           </Show>
                         </span>
                         <Show when={filesOf(m).length || (m.hasAttachments && !m.attachments.length)}>
@@ -1624,10 +1576,8 @@ export function ConversationView(props: {
                             <Show when={filesOf(m).length > 1}>{filesOf(m).length}</Show>
                           </span>
                         </Show>
-                        {/* An open card says its time once, in the line after the name. */}
-                        <Show when={!open()}>
-                          <time title={full(m.date)}>{clock.format(new Date(m.date * 1000))}</time>
-                        </Show>
+                        {/* The day is in the heading above, or under the subject. */}
+                        <time title={`${full(m.date)} · ${ago(m.date)}`}>{clock.format(new Date(m.date * 1000))}</time>
                       </header>
                       <Show when={open()}>
                         <div class="body">
@@ -1658,15 +1608,14 @@ export function ConversationView(props: {
                 <div class="who">
                   <div class="line">
                     {sender(m())}
+                    <span class="detail">{toLine(m())}</span>
                     <Show when={m().draftId != null}>
                       <span class="draft-label">Draft · R to continue</span>
                     </Show>
                   </div>
-                  {/* The time the same way a thread says it; how long ago on hover (idea 95). */}
-                  <div class="detail" title={`${full(m().date)} · ${ago(m().date)}`}>
-                    {[recipients(m().toAddrs, props.mine, names()), stamp(m().date)].filter(Boolean).join(" · ")}
-                  </div>
                 </div>
+                {/* How long ago on hover (idea 95). */}
+                <time title={`${full(m().date)} · ${ago(m().date)}`}>{stamp(m().date)}</time>
               </div>
               <div class="body">
                 <MessageBody

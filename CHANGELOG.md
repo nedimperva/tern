@@ -7,6 +7,27 @@ every release needs one here before it is tagged.
 
 ## [Unreleased]
 
+Quieter screens: the same app with less on it. New mail is as it was.
+
+### Changed
+
+- The inbox: labels are a dot and a name in a column of their own, and a row under "Yesterday" or a weekday shows its
+  time.
+- The open mail reads as one column: the subject, words, files and the reply field share one edge, with pictures beside
+  it. Reading time, reading view and Unsubscribe moved from the head into the details and the `…` menu.
+- The `…` menu shows what you use every day, with the rest in three short submenus: View, Sender and More.
+- The companion is plain lines instead of cards and leaves out what is empty. A person's counts are off until you ask
+  for them (`Shift+I`, or the chevron on hover); Note and Task wait at its foot.
+- Files and Paper trail have lighter filters and rows, and Paper trail starts with the total.
+- The morning screen is three plain lists, with how long each mail has waited in grey instead of amber.
+- Keys show in tooltips and menus instead of on every button.
+
+### Fixed
+
+- The sidebar marks Inbox as where you are on its Other and Starred tabs too.
+- Filter menus near the window's right edge open under their button.
+- A newsletter no longer shows beside the reply field while it scrolls under it.
+
 ## [2.6.1] - 2026-12-03
 
 Reliable deletion from Trash, Gmail and Search, and a calmer, more accurate search.

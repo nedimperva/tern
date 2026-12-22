@@ -4,7 +4,7 @@
 // all from this computer; Ask sits at the foot and talks about the conversation with AI, on request and behind the
 // AI switch.
 
-import { batch, createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, Show } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import {
   api,
   type AiAnswer,
@@ -37,8 +37,9 @@ import {
 } from "../app/tasks";
 import { showToast } from "../app/toast";
 import { aiOn, setSetting, settings } from "../settings";
-import { when } from "./ConversationRow";
+import { when } from "../listDays";
 import { Avatar } from "./ConversationView";
+import { Dropdown } from "./Dropdown";
 import { Icon } from "./Icon";
 import type { PersonActions } from "./PersonCard";
 
@@ -54,7 +55,6 @@ export function Companion(props: {
   /** Show this message in the conversation (opened, scrolled to). */
   onJump: (id: number) => void;
   onClose: () => void;
-  onOpenAi: () => void;
   /** Write to the person, find their mail, open one of your conversations with them. */
   person: PersonActions;
 }) {
@@ -112,6 +112,17 @@ export function Companion(props: {
   /** A list writes to many: its card is about the list, not a person, and it takes no note. */
   const isList = () => facts()?.list ?? false;
 
+  // "+ Note" waits at the foot; the field opens in its place under the person.
+  const [noting, setNoting] = createSignal(false);
+  createEffect(on(() => who()?.fromAddr, () => setNoting(false), { defer: true }));
+  const canNote = () => !!who() && !!facts() && !isList() && !facts()!.note && !noting();
+  const addTaskHere = () => {
+    const m = newest();
+    if (!m) return;
+    const s = suggestTask(props.messages, props.mine);
+    startTask(m.id, s.title, s.due);
+  };
+
   const ask = askAbout(() => props.messages, key);
   let body!: HTMLDivElement;
   // A new question goes to the foot of the column, where its answer streams in.
@@ -149,52 +160,72 @@ export function Companion(props: {
             />
           )}
         </Show>
-        <Show when={who() && facts() && !isList() ? who() : null}>
-          {(m) => <Note email={m().fromAddr} first={firstName()} note={facts()!.note} />}
+        <Show when={who() && facts() && !isList() && (facts()!.note || noting()) ? who() : null}>
+          {(m) => <Note email={m().fromAddr} first={firstName()} note={facts()!.note} fresh={noting()} onEmpty={() => setNoting(false)} />}
         </Show>
         <Show when={isList() && facts() && (facts()!.unopened.length > 1 || props.messages.some((m) => m.listUnsubscribe)) ? facts() : null}>
           {(f) => <Tidy facts={f()} leave={props.messages.some((m) => m.listUnsubscribe)} />}
         </Show>
-        <Promises messages={props.messages} mine={props.mine} onJump={props.onJump} />
+        <Promises messages={props.messages} mine={props.mine} first={firstName()} onJump={props.onJump} />
         <DetailsSlot />
-        <Show when={todoistOn() && newest()}>{(m) => <Tasks message={m()} messages={props.messages} mine={props.mine} />}</Show>
+        <Show when={todoistOn() && newest()}>{(m) => <Tasks message={m()} messages={props.messages} />}</Show>
         <Files messages={props.messages} sender={sender} email={who() && !isList() ? who()!.fromAddr : null} first={firstName()} />
         <Show when={card() && who() && (recent().length || card()!.received > 0) ? card() : null}>
           {(c) => (
             <section>
-              <h2>{isList() ? "Earlier issues" : `Recent with ${firstName()}`}</h2>
+              <Show when={recent().length}>
+                <h2>{isList() ? "Earlier issues" : `Recent with ${firstName()}`}</h2>
+              </Show>
               <div class="rows">
                 <For each={recent()}>
                   {(r) => (
-                    <button type="button" class="recent" classList={{ unread: !r.seen }} onClick={() => props.person.open(r)} title="Open this conversation">
-                      <span class="line">
-                        <Show when={!r.seen}>
-                          <span class="dot" aria-hidden="true" />
-                          <span class="visually-hidden">Unread: </span>
-                        </Show>
-                        <span class="subject">{r.subject || "(no subject)"}</span>
-                        <span class="quiet">{when(r.date)}</span>
-                      </span>
-                      <Show when={r.snippet}>
-                        <span class="quiet snippet">{r.snippet}</span>
+                    <button
+                      type="button"
+                      class="recent"
+                      classList={{ unread: !r.seen }}
+                      onClick={() => props.person.open(r)}
+                      title={r.snippet ? `Open this conversation: ${r.snippet}` : "Open this conversation"}
+                    >
+                      <Show when={!r.seen}>
+                        <span class="visually-hidden">Unread: </span>
                       </Show>
+                      <span class="subject">{r.subject || "(no subject)"}</span>
+                      <span class="quiet">{when(r.date)}</span>
                     </button>
                   )}
                 </For>
                 <button type="button" class="recent all" onClick={() => props.person.search(c().email)}>
                   All mail from {firstName()}
-                  {c().received ? ` · ${c().received.toLocaleString()}` : ""} →
+                  {c().received ? `, ${c().received.toLocaleString()}` : ""}
                 </button>
               </div>
             </section>
           )}
         </Show>
-        <p class="found-here">Found on this computer, from the words of the mail.</p>
         <Show when={ask.turns().length}>
           <Turns turns={ask.turns()} messages={props.messages} sender={sender} onJump={props.onJump} />
         </Show>
       </div>
-      <AskDock ask={ask} on={aiOn("summaries", newest()?.accountId)} onOpenAi={props.onOpenAi} />
+      <Show when={canNote() || (todoistOn() && newest() && !taskBox())}>
+        <div class="companion-foot">
+          <Show when={canNote()}>
+            <button type="button" onClick={() => setNoting(true)} title={`A note on ${firstName()}, kept only on this computer`}>
+              <Icon name="plus" size={14} />
+              Note
+            </button>
+          </Show>
+          <Show when={todoistOn() && newest() && !taskBox()}>
+            <button type="button" onClick={addTaskHere} title="Add a task from this mail (T)">
+              <Icon name="plus" size={14} />
+              Task
+            </button>
+          </Show>
+        </div>
+      </Show>
+      {/* Without AI there is nothing to ask, so nothing is said about it: Settings → AI has the switch. */}
+      <Show when={aiOn("summaries", newest()?.accountId)}>
+        <AskDock ask={ask} />
+      </Show>
     </aside>
   );
 }
@@ -212,16 +243,16 @@ function answerTime(messages: ThreadMessage[], mine: (addr: string) => boolean):
   return `~${mid < 3600 ? `${Math.max(1, Math.round(mid / 60))} min` : mid < 86_400 ? `${Math.round(mid / 3600)} h` : `${Math.round(mid / 86_400)} d`}`;
 }
 
-const STATES: { state: SenderState; name: string }[] = [
-  { state: "important", name: "Important" },
-  { state: "other", name: "Other" },
-  { state: "blocked", name: "Blocked" },
+const STATES: { value: SenderState; label: string }[] = [
+  { value: "important", label: "Important" },
+  { value: "other", label: "Other" },
+  { value: "blocked", label: "Blocked" },
 ];
 const monthYear = new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric" });
 
-/** The person on top (ui.md §4.2b): open, the counts, their months and where their mail goes; folded (`Shift+I`, kept
- * for every conversation), one row. Someone waiting in New people gets what helps decide instead, and a list a
- * card about the list. */
+/** The person on top (ui.md §4.2b): who, ways to write to them and where their mail goes; the counts and months wait
+ * behind the chevron (`Shift+I`, kept for every conversation). Someone waiting in New people gets what helps decide
+ * instead, and a list how much of it is read. */
 function PersonCard(props: {
   m: ThreadMessage;
   first: string;
@@ -242,96 +273,67 @@ function PersonCard(props: {
   const name = () => props.m.fromName || props.m.fromAddr;
   const waiting = () => props.sender?.waiting ?? false;
   const list = () => props.facts?.list ?? false;
-  // Someone waiting is never folded: the card is where they are let in.
-  const folded = () => settings.companionFolded && !waiting();
-  const fold = () => setSetting("companionFolded", !settings.companionFolded);
-  const foldButton = () => (
-    <button
-      type="button"
-      class="icon-button"
-      onClick={fold}
-      title={folded() ? "Open the card (Shift+I)" : "Fold the card (Shift+I)"}
-      aria-label={folded() ? "Open the card" : "Fold the card"}
-      aria-expanded={!folded()}
-    >
-      <Icon name={folded() ? "chevron-down" : "chevron-up"} size={16} />
-    </button>
-  );
-  const states = () => (
-    <fieldset class="states" aria-label={`Where ${props.first}'s mail goes`}>
-      <For each={STATES}>
-        {(s) => (
-          <button
-            type="button"
-            aria-pressed={!waiting() && props.sender?.state === s.state}
-            onClick={() => props.onChoose(s.state)}
-            title={s.state === "blocked" && props.sender?.domainChoice === "blocked" ? `Everyone at ${props.sender.domain} is blocked` : undefined}
-          >
-            {s.name}
-          </button>
-        )}
-      </For>
-    </fieldset>
-  );
+  const counts = () => settings.companionCounts && !waiting() && !list();
   return (
-    <Show
-      when={!folded()}
-      fallback={
-        <div class="person folded">
-          <Avatar addr={props.m.fromAddr} name={props.m.fromName} />
-          <div class="who">
-            <strong title={props.m.fromAddr}>{name()}</strong>
-            <span>
-              <Show when={props.sender}>{(s) => <span class={`state ${s().state}`}>{STATES.find((x) => x.state === s().state)?.name}</span>}</Show>
-              {props.card?.received ? ` · ${props.card.received.toLocaleString()} from ${list() ? "the list" : props.first}` : ""}
-            </span>
-          </div>
-          <div class="person-icons">
-            <button type="button" class="icon-button" onClick={props.onWrite} title={`Write to ${props.m.fromAddr}`} aria-label={`Write to ${props.first}`}>
-              <Icon name="pen-line" size={15} />
+    <div class="person" classList={{ waiting: waiting() }}>
+      <div class="person-top">
+        <Avatar addr={props.m.fromAddr} name={props.m.fromName} />
+        <div class="who">
+          <strong title={props.m.fromAddr}>
+            {name()}
+            <Show when={waiting()}>
+              <span class="tag new">New</span>
+            </Show>
+            <Show when={list() && !waiting()}>
+              <span class="tag">List</span>
+            </Show>
+          </strong>
+          <span>{props.m.fromAddr}</span>
+        </div>
+        <div class="person-icons">
+          <Show when={!waiting() && !list()}>
+            <button
+              type="button"
+              class="icon-button fold"
+              onClick={() => setSetting("companionCounts", !settings.companionCounts)}
+              title={counts() ? "Hide the counts (Shift+I)" : "Show how much you write to each other (Shift+I)"}
+              aria-label={counts() ? "Hide the counts" : "Show the counts"}
+              aria-expanded={counts()}
+            >
+              <Icon name={counts() ? "chevron-up" : "chevron-down"} size={15} />
             </button>
-            {foldButton()}
-            {props.close}
-          </div>
+          </Show>
+          {props.close}
         </div>
-      }
-    >
-      <div class="person" classList={{ waiting: waiting() }}>
-        <div class="person-top">
-          <Avatar addr={props.m.fromAddr} name={props.m.fromName} />
-          <div class="who">
-            <strong title={props.m.fromAddr}>
-              {name()}
-              <Show when={waiting()}>
-                <span class="tag new">New</span>
-              </Show>
-              <Show when={list() && !waiting()}>
-                <span class="tag">List</span>
-              </Show>
-            </strong>
-            <span>{props.m.fromAddr}</span>
-          </div>
-          <div class="person-icons">
-            <Show when={!waiting()}>{foldButton()}</Show>
-            {props.close}
-          </div>
-        </div>
-        <Show when={waiting()} fallback={<Known {...props} list={list()} />}>
-          <Waiting {...props} />
-        </Show>
-        <Show when={!waiting() && props.sender}>{states()}</Show>
-        <Show when={!waiting() && !list()}>
-          <div class="person-do">
-            <button type="button" class="primary" onClick={props.onWrite} title={`Write to ${props.m.fromAddr}`}>
-              Write to {props.first}
+      </div>
+      <Show when={!waiting()} fallback={<Waiting {...props} />}>
+        <div class="person-do">
+          <Show when={!list()}>
+            <button type="button" class="write" onClick={props.onWrite} title={`Write to ${props.m.fromAddr}`}>
+              Write
             </button>
             <button type="button" onClick={() => void copy()} title={props.m.fromAddr}>
               {copied() ? "Copied" : "Copy address"}
             </button>
-          </div>
+          </Show>
+          <Show when={props.sender}>
+            {(s) => (
+              <Dropdown
+                class="bare"
+                label={`Where ${props.first}'s mail goes`}
+                title={s().domainChoice === "blocked" ? `Everyone at ${s().domain} is blocked` : `Where ${props.first}'s mail goes`}
+                choices={STATES}
+                value={s().state}
+                onChange={(v) => props.onChoose(v as SenderState)}
+              />
+            )}
+          </Show>
+        </div>
+        <Show when={counts() || list()}>
+          <Known {...props} list={list()} />
         </Show>
-      </div>
-    </Show>
+      </Show>
+    </div>
   );
 }
 
@@ -436,55 +438,42 @@ function Waiting(props: { m: ThreadMessage; first: string; card: ContactCard | n
 }
 
 /** Your note on someone, kept only on this computer and shown on every conversation with them. Saved as it is typed. */
-function Note(props: { email: string; first: string; note: string }) {
+function Note(props: { email: string; first: string; note: string; fresh: boolean; onEmpty: () => void }) {
   const [text, setText] = createSignal(props.note);
-  const [editing, setEditing] = createSignal(false);
-  createEffect(on(() => [props.email, props.note], () => (setText(props.note), setEditing(false)), { defer: true }));
+  createEffect(on(() => [props.email, props.note], () => setText(props.note), { defer: true }));
   let timer: number | undefined;
   const save = (value: string) => {
     const email = props.email;
     window.clearTimeout(timer);
     timer = window.setTimeout(() => void api.setPersonNote(email, value), 400);
   };
-  let field: HTMLTextAreaElement | undefined;
+  let field!: HTMLTextAreaElement;
+  onMount(() => props.fresh && field.focus());
   return (
-    <Show
-      when={text() || editing()}
-      fallback={
-        <button type="button" class="note-add" onClick={() => (setEditing(true), requestAnimationFrame(() => field?.focus()))}>
-          <Icon name="plus" size={14} />
-          Add a note on {props.first}
-        </button>
-      }
-    >
-      <section class="note">
-        <label for="person-note">
-          <Icon name="file-text" size={13} />
-          <span>Your note</span>
-          <span class="quiet">only on this computer</span>
-        </label>
-        <textarea
-          id="person-note"
-          ref={field}
-          rows="3"
-          value={text()}
-          placeholder={`What to remember about ${props.first}`}
-          onFocus={() => setEditing(true)}
-          onBlur={() => setEditing(false)}
-          onInput={(e) => (setText(e.currentTarget.value), save(e.currentTarget.value))}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if (e.key === "Escape") e.currentTarget.blur();
-          }}
-        />
-      </section>
-    </Show>
+    <section class="note">
+      <label for="person-note" title="Kept only on this computer">
+        Your note
+      </label>
+      <textarea
+        id="person-note"
+        ref={field}
+        rows="1"
+        value={text()}
+        placeholder={`What to remember about ${props.first}`}
+        onBlur={() => !text().trim() && props.onEmpty()}
+        onInput={(e) => (setText(e.currentTarget.value), save(e.currentTarget.value))}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Escape") e.currentTarget.blur();
+        }}
+      />
+    </section>
   );
 }
 
-/** Tasks (ui.md §4.2b), once Todoist is connected: what this conversation already put in Todoist, then the row that
- * adds one (`t`), which becomes the task box. */
-function Tasks(props: { message: ThreadMessage; messages: ThreadMessage[]; mine: (addr: string) => boolean }) {
+/** Tasks (ui.md §4.2b), once Todoist is connected: what this conversation already put in Todoist, and the task box
+ * while one is being added (`t`, or "+ Task" at the foot). */
+function Tasks(props: { message: ThreadMessage; messages: ThreadMessage[] }) {
   // Opening the conversation asks Todoist once where its tasks stand; new mail in it only reads them here again.
   createEffect(on(() => `${props.message.accountId}:${props.message.threadId}`, () => checkTasks(props.message.id)));
   createEffect(
@@ -499,16 +488,10 @@ function Tasks(props: { message: ThreadMessage; messages: ThreadMessage[]; mine:
       { defer: true },
     ),
   );
-  const start = () => {
-    const s = suggestTask(props.messages, props.mine);
-    startTask(props.message.id, s.title, s.due);
-  };
   return (
+    <Show when={taskRows().length || taskBox()}>
     <section class="tasks">
-      <div class="files-head">
-        <h2>Tasks</h2>
-        <span class="count">Todoist</span>
-      </div>
+      <h2 title="In Todoist">Tasks</h2>
       <div class="rows">
         <For each={taskRows()}>
           {(t) => (
@@ -542,20 +525,10 @@ function Tasks(props: { message: ThreadMessage; messages: ThreadMessage[]; mine:
             </div>
           )}
         </For>
-        <Show
-          when={taskBox()}
-          fallback={
-            <button type="button" class="task-add" onClick={start}>
-              <Icon name="plus" size={14} />
-              <span>Add a task from this mail</span>
-              <kbd>T</kbd>
-            </button>
-          }
-        >
-          {(d) => <TaskBox draft={d()} accountId={props.message.accountId} />}
-        </Show>
+        <Show when={taskBox()}>{(d) => <TaskBox draft={d()} accountId={props.message.accountId} />}</Show>
       </div>
     </section>
+    </Show>
   );
 }
 
@@ -749,7 +722,7 @@ function Turns(props: { turns: Turn[]; messages: ThreadMessage[]; sender: (m: Th
   };
   return (
     <section class="turns" aria-live="polite">
-      <h2>Asked · this conversation, {props.messages.length}</h2>
+      <h2>Asked about this conversation</h2>
       <For each={props.turns}>
         {(t) => (
           <div class="turn">
@@ -793,12 +766,12 @@ const HINTS = [
 ];
 const HINT_MS = 4000;
 
-function AskDock(props: { ask: Ask; on: boolean; onOpenAi: () => void }) {
+function AskDock(props: { ask: Ask }) {
   const [question, setQuestion] = createSignal("");
   // A different question each time the column opens, then the next every few seconds while the box is empty.
   const [hint, setHint] = createSignal(Math.floor(Math.random() * HINTS.length));
   createEffect(() => {
-    if (question() || !props.on) return;
+    if (question()) return;
     const timer = window.setInterval(() => setHint((h) => (h + 1) % HINTS.length), HINT_MS);
     onCleanup(() => window.clearInterval(timer));
   });
@@ -809,59 +782,45 @@ function AskDock(props: { ask: Ask; on: boolean; onOpenAi: () => void }) {
     void props.ask.send(q);
   };
   return (
-    <Show
-      when={props.on}
-      fallback={
-        <div class="ask-dock off">
-          <span>
-            Asking about this conversation needs AI, off for this account.{" "}
-            <button type="button" class="link" onClick={props.onOpenAi}>
-              Settings → AI
-            </button>
-          </span>
-        </div>
-      }
+    <form
+      class="ask-dock"
+      onSubmit={(e) => {
+        e.preventDefault();
+        send();
+      }}
     >
-      <form
-        class="ask-dock"
-        onSubmit={(e) => {
-          e.preventDefault();
-          send();
-        }}
-      >
-        <div class="ask-box">
-          <Icon name="message" size={15} />
-          <label for="companion-ask" class="visually-hidden">
-            Ask about this conversation
-          </label>
-          <textarea
-            id="companion-ask"
-            rows="1"
-            placeholder={HINTS[hint()]}
-            title="Ask about this conversation. Tab takes the suggested question."
-            value={question()}
-            onInput={(e) => setQuestion(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === "Tab" && !e.shiftKey && !question()) {
-                e.preventDefault();
-                setQuestion(HINTS[hint()]);
-              } else if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                send();
-              }
-            }}
-          />
-          <button type="submit" class="send" disabled={props.ask.busy() || !question().trim()} aria-label="Ask">
-            <Icon name="send" size={14} />
-          </button>
-        </div>
-      </form>
-    </Show>
+      <div class="ask-box">
+        <Icon name="message" size={15} />
+        <label for="companion-ask" class="visually-hidden">
+          Ask about this conversation
+        </label>
+        <textarea
+          id="companion-ask"
+          rows="1"
+          placeholder={HINTS[hint()]}
+          title="Ask about this conversation. Tab takes the suggested question."
+          value={question()}
+          onInput={(e) => setQuestion(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Tab" && !e.shiftKey && !question()) {
+              e.preventDefault();
+              setQuestion(HINTS[hint()]);
+            } else if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              send();
+            }
+          }}
+        />
+        <button type="submit" class="send" disabled={props.ask.busy() || !question().trim()} aria-label="Ask">
+          <Icon name="send" size={14} />
+        </button>
+      </div>
+    </form>
   );
 }
 
-function Promises(props: { messages: ThreadMessage[]; mine: (addr: string) => boolean; onJump: (id: number) => void }) {
+function Promises(props: { messages: ThreadMessage[]; mine: (addr: string) => boolean; first: string; onJump: (id: number) => void }) {
   const all = createMemo(() => promisesIn(props.messages, props.mine));
   const done = (key: string) => settings.promisesDone.includes(key);
   const tick = (key: string) => {
@@ -884,10 +843,13 @@ function Promises(props: { messages: ThreadMessage[]; mine: (addr: string) => bo
               <div class="pledge" classList={{ done: done(p.key) }}>
                 <input type="checkbox" checked={done(p.key)} onChange={() => tick(p.key)} aria-label={`Done: ${p.text}`} />
                 <div>
-                  <button type="button" class="text" onClick={() => props.onJump(p.message)} title="Show it in the conversation">
+                  <button type="button" class="text" onClick={() => props.onJump(p.message)} title={`${said(p)}. Show it in the conversation`}>
                     {p.text}
                   </button>
-                  <span class="quiet">{said(p)}</span>
+                  {/* Who it is with goes without saying, unless it is someone other than the person on top. */}
+                  <Show when={p.who !== "You" && p.who !== props.first}>
+                    <span class="quiet">{said(p)}</span>
+                  </Show>
                 </div>
                 <Show when={p.due}>
                   {(d) => (
@@ -907,7 +869,7 @@ function Promises(props: { messages: ThreadMessage[]; mine: (addr: string) => bo
                         title="Make a Todoist task of it"
                         onClick={() => startTask(p.message, p.text.replace(/\s*[?.!]+$/, ""), p.due ? dayWord(p.due) : "", p.key)}
                       >
-                        + Task
+                        Add task
                       </button>
                     }
                   >
@@ -988,14 +950,12 @@ function Files(props: { messages: ThreadMessage[]; sender: (m: ThreadMessage) =>
     const m = props.messages.find((x) => x.id === f.messageId) ?? (await api.thread(f.messageId)).find((x) => x.id === f.messageId);
     if (m) setViewing({ message: m, index: f.index });
   };
-  const row = (tagged: [string, string], name: string, quiet: string, open: () => void) => (
+  const row = (tagged: [string, string], name: string, quiet: string, more: string, open: () => void) => (
     // The same viewer as a file in the conversation; it has Open with the system for what it can't show.
-    <button type="button" class="file" onClick={open} title="Show it">
-      <span class={`tile ${tagged[1]}`}>{tagged[0]}</span>
-      <span class="what">
-        <span class="name">{name}</span>
-        <span class="quiet">{quiet}</span>
-      </span>
+    <button type="button" class="file" onClick={open} title={`Show ${name}: ${more}`}>
+      <span class={`tile kind-tone ${tagged[1]}`}>{tagged[0].slice(0, 3)}</span>
+      <span class="name">{name}</span>
+      <span class="quiet">{quiet}</span>
     </button>
   );
   return (
@@ -1003,13 +963,13 @@ function Files(props: { messages: ThreadMessage[]; sender: (m: ThreadMessage) =>
       <section>
         <div class="files-head">
           <h2>Files</h2>
-          <Show when={theirs().length > here().length} fallback={<span class="count">{here().length}</span>}>
+          <Show when={theirs().length > here().length}>
             <fieldset class="which" aria-label="Which files">
               <button type="button" aria-pressed={!all()} disabled={!here().length} onClick={() => setWide(false)}>
-                Here · {here().length}
+                Here {here().length}
               </button>
               <button type="button" aria-pressed={all()} onClick={() => setWide(true)}>
-                With {props.first} · {theirs().length}
+                With {props.first} {theirs().length}
               </button>
             </fieldset>
           </Show>
@@ -1019,7 +979,7 @@ function Files(props: { messages: ThreadMessage[]; sender: (m: ThreadMessage) =>
           fallback={
             <div class="rows">
               <For each={here()}>
-                {(f) => row(kindOf(f.a.name, f.a.mime), f.a.name, `${props.sender(f.m)} · ${when(f.m.date)} · ${kb(f.a.size)}`, () => setViewing({ message: f.m, index: f.index }))}
+                {(f) => row(kindOf(f.a.name, f.a.mime), f.a.name, kb(f.a.size), `${props.sender(f.m)}, ${when(f.m.date)}`, () => setViewing({ message: f.m, index: f.index }))}
               </For>
             </div>
           }
@@ -1044,7 +1004,7 @@ function Files(props: { messages: ThreadMessage[]; sender: (m: ThreadMessage) =>
                 <h3 class="month">{g.month}</h3>
                 <div class="rows">
                   <For each={g.files}>
-                    {(f) => row(kindOf(f.name, f.mime), f.name, `${f.mine ? "You" : props.first} · ${f.subject || "(no subject)"} · ${when(f.date)}`, () => void show(f))}
+                    {(f) => row(kindOf(f.name, f.mime), f.name, when(f.date), `${f.mine ? "You" : props.first}, ${f.subject || "(no subject)"}`, () => void show(f))}
                   </For>
                 </div>
               </>

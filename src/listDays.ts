@@ -38,3 +38,48 @@ export function dayHeading(row: Dated, above: Dated | undefined, now = Date.now(
   if (above && groupKey(above, today) === groupKey(row, today)) return null;
   return dayGroup(row, now);
 }
+
+const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const shortDay = new Intl.DateTimeFormat(undefined, { weekday: "short" });
+const dayMonth = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
+
+/** A list date: the time today, the weekday within the last six days, day and month this year, else the year. */
+export function when(seconds: number): string {
+  // A message with no Date header, from before the server's date stood in for it.
+  if (seconds <= 0) return "(no date)";
+  const d = new Date(seconds * 1000);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return time.format(d);
+  const days = (now.getTime() - d.getTime()) / 86_400_000;
+  if (days < 6) return shortDay.format(d);
+  if (d.getFullYear() === now.getFullYear()) return dayMonth.format(d);
+  return String(d.getFullYear());
+}
+
+/** A list date under a day's heading: the heading already says the day, so the time; older mail as `when`. */
+export function underHeading(seconds: number, now = Date.now()): string {
+  if (seconds <= 0) return when(seconds);
+  const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(seconds * 1000).setHours(0, 0, 0, 0)) / 86_400_000);
+  return days < 7 ? time.format(new Date(seconds * 1000)) : when(seconds);
+}
+
+/** How long something has waited on you, past a day: "3 days", "2 weeks", "3 months"
+ * (idea 41). Before that, the time as `waitingSince` says it. */
+export function waitedFor(seconds: number, now = Date.now()): string {
+  const days = Math.floor((now / 1000 - seconds) / 86_400);
+  if (days < 2) return waitingSince(seconds);
+  if (days < 14) return `${days} days`;
+  if (days < 60) return `${Math.floor(days / 7)} weeks`;
+  if (days < 730) return `${Math.floor(days / 30)} months`;
+  return `${Math.floor(days / 365)} years`;
+}
+
+/** Since when a message waits, said short: "Tuesday", "yesterday", "07:52". */
+export function waitingSince(seconds: number): string {
+  const then = new Date(seconds * 1000);
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(then).setHours(0, 0, 0, 0)) / 86_400_000);
+  if (days <= 0) return then.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  if (days === 1) return "yesterday";
+  if (days < 7) return then.toLocaleDateString(undefined, { weekday: "long" });
+  return then.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}

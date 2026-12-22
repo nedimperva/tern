@@ -6,7 +6,6 @@ import { Icon } from "./Icon";
 const day = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
 const dayYear = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-const month = new Intl.DateTimeFormat(undefined, { month: "short" });
 
 /** "Thu 6 Nov · 10:00–16:00". */
 export function whenSaid(w: NonNullable<Facts["when"]>): string {
@@ -71,54 +70,42 @@ export function Details(props: {
       </Show>
       <Show when={found()}>
         <section>
-          <h2>In this message</h2>
+          <h2 title="Found on this computer, from the words of the mail">In this message</h2>
           <div class="facts">
             <Show when={facts()!.when}>
               {(w) => (
                 <div class="fact">
-                  <span class="tile day" aria-hidden="true">
-                    <span>{month.format(new Date(w().at * 1000))}</span>
-                    <strong>{new Date(w().at * 1000).getDate()}</strong>
-                  </span>
-                  <span class="what">
-                    <strong>{whenSaid(w())}</strong>
-                    <Show when={future()}>
-                      {(f) => (
-                        <button class="link" onClick={() => props.onSnooze(snoozeFor(f()))} title="Snooze it until then; it comes back unread">
-                          Snooze until then
-                        </button>
-                      )}
-                    </Show>
-                  </span>
+                  <Icon name="calendar" size={15} />
+                  <span class="what">{whenSaid(w())}</span>
+                  <Show when={future()}>
+                    {(f) => (
+                      <button class="link" onClick={() => props.onSnooze(snoozeFor(f()))} title="Snooze it until then; it comes back unread">
+                        Snooze
+                      </button>
+                    )}
+                  </Show>
                 </div>
               )}
             </Show>
             <Show when={facts()!.where}>
               {(where) => (
                 <div class="fact">
-                  <span class="tile" aria-hidden="true">
-                    <Icon name="map-pin" size={18} />
-                  </span>
-                  <span class="what">
-                    <strong>{where()}</strong>
-                    <button class="link" onClick={() => api.openUrl(`https://www.openstreetmap.org/search?query=${encodeURIComponent(where())}`)}>
-                      Open the map
-                    </button>
-                  </span>
+                  <Icon name="map-pin" size={15} />
+                  <span class="what">{where()}</span>
+                  <button class="link" onClick={() => api.openUrl(`https://www.openstreetmap.org/search?query=${encodeURIComponent(where())}`)} title="Open the map">
+                    Map
+                  </button>
                 </div>
               )}
             </Show>
             <For each={facts()!.codes}>
               {(code) => (
                 <div class="fact">
-                  <span class="tile" aria-hidden="true">
-                    <Icon name="hash" size={18} />
-                  </span>
+                  <Icon name="hash" size={15} />
                   <span class="what">
-                    <span class="kind">{code.label}</span>
-                    <span class="code">{code.value}</span>
+                    <span class="code">{code.value}</span> <span class="kind">{code.label}</span>
                   </span>
-                  <button class="copy" onClick={() => copy(code.value)} aria-label={`Copy ${code.label}`}>
+                  <button class="link" onClick={() => copy(code.value)} aria-label={`Copy ${code.label}`}>
                     Copy
                   </button>
                 </div>
@@ -129,9 +116,7 @@ export function Details(props: {
       </Show>
       <Show when={links().length}>
         <section>
-          <h2>
-            {props.issue ? "Links in this issue" : "Links"} · {links().length}
-          </h2>
+          <h2>{props.issue ? "Links in this issue" : "Links"}</h2>
           <div class="links">
             <For each={shownLinks()}>
               {(l) => (
@@ -149,28 +134,17 @@ export function Details(props: {
           </div>
         </section>
       </Show>
-      <Show when={props.contents.length < 2 && !found() && !links().length}>
-        <p class="nothing">No day, place, code or link to pick out in the newest message.</p>
-      </Show>
-      <section>
-        <h2>
-          Your marks
-          <Show when={props.marks.length}>
-            {" "}· {props.marks.length}
-            <span class="keys">
-              <kbd>[</kbd>
-              <kbd>]</kbd>
-            </span>
-          </Show>
-        </h2>
-        <Show when={props.marks.length} fallback={<p class="nothing">Select text in a message to mark it or add a note.</p>}>
+      {/* An empty part says nothing worth the room: selecting text offers Mark by itself. */}
+      <Show when={props.marks.length}>
+        <section>
+          <h2 title="[ and ] go from mark to mark">Your marks</h2>
           <div class="marks">
             <For each={props.marks}>
               {(m) => <MarkCard mark={m} on={props.current === m.id} hidden={props.hidden(m.id)} noting={props.noting === m.id} onShow={() => props.onShowMark(m.id)} onChanged={props.onChanged} />}
             </For>
           </div>
-        </Show>
-      </section>
+        </section>
+      </Show>
     </div>
   );
 }

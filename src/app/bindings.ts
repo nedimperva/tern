@@ -3,7 +3,7 @@
 
 import { api } from "../api";
 import { askReplies, suggestions, summon } from "../ai";
-import type { MenuItem } from "../components/ActionMenu";
+import type { MenuItem } from "./menu";
 import type { Command } from "../components/CommandBar";
 import { switchReading } from "../components/ConversationView";
 import { ROLE_NAMES, targetOf } from "../components/Rail";
@@ -136,7 +136,7 @@ export const bindings = (): Binding[] => [
         },
       ]
     : []),
-  { keys: "I", name: "Fold or open the person card in the companion", context: "conversation", run: () => setSetting("companionFolded", !settings.companionFolded) },
+  { keys: "I", name: "Show or hide the person's counts in the companion", context: "conversation", run: () => setSetting("companionCounts", !settings.companionCounts) },
   { keys: "[", name: "Previous mark", context: "conversation", run: () => jumpMark(-1), repeat: true },
   { keys: "Enter", name: "Reply all", context: "conversation", run: () => respond(messages[messageFocus()], "replyAll") },
   { keys: "f", name: "Forward", context: "conversation", run: () => respond(messages[messageFocus()], "forward") },
@@ -217,37 +217,39 @@ async function inWindow() {
 }
 
 /** The conversation's `…` menu: its actions in the order people reach for them, each with its key. */
-// In groups, with a rule between them (idea 21): answer, sort it, block, throw it away, look at it.
-const MENU_KEYS: [string, string][] = [
-  ["r", "answer"],
-  ["Enter", "answer"],
-  ["f", "answer"],
-  ["v", "answer"],
-  ["e", "sort"],
-  ["h", "sort"],
-  ["L", "sort"],
-  ["s", "sort"],
-  ["u", "sort"],
-  ["m", "sort"],
-  ["!", "away"],
-  ["#", "away"],
-  ["O", "view"],
-  ["F", "view"],
-  ["Shift+Enter", "view"],
+// The everyday twelve in groups with a gap between them (idea 21): answer, sort it, put it away. The rest wait in
+// View, Sender and More, so the menu never scrolls (canvas "Tern quieter screens", 8).
+const MENU_KEYS: [string, Partial<MenuItem>][] = [
+  ["r", { group: "answer" }],
+  ["Enter", { group: "answer" }],
+  ["f", { group: "answer" }],
+  ["e", { group: "sort" }],
+  ["h", { group: "sort" }],
+  ["L", { group: "sort" }],
+  ["s", { group: "sort" }],
+  ["u", { group: "sort" }],
+  ["m", { group: "away" }],
+  ["!", { group: "away" }],
+  ["#", { group: "away" }],
+  ["F", { sub: "View" }],
+  ["O", { sub: "View" }],
+  ["Shift+Enter", { sub: "View" }],
+  ["v", { sub: "More" }],
 ];
 export const menu = (all: Binding[]) => {
-  const items: MenuItem[] = MENU_KEYS.flatMap(([k, group]) => {
+  const items: MenuItem[] = MENU_KEYS.flatMap(([k, where]) => {
     const b = all.find((b) => b.keys === k && (!b.context || b.context === "conversation"));
     if (!b || (k === "v" && !messages.some((m) => m.attachments.length))) return [];
-    return [{ name: shortName(b.name), keys: keyLabel(b.keys), group, run: () => void b.run() }];
+    return [{ name: shortName(b.name), keys: keyLabel(b.keys), ...where, run: () => void b.run() }];
   });
-  const spam = items.findIndex((i) => i.name === "Mark as spam");
-  items.splice(spam, 0, { name: "Move to…", group: "sort", run: () => void choose("Move to…") }, ...blocking());
+  // The last of its group: marking unread, then moving.
+  items.splice(items.findIndex((i) => i.group === "away"), 0, { name: "Move to…", group: "sort", run: () => void choose("Move to…") });
+  items.push(...blocking().map((b) => ({ ...b, sub: "Sender" })));
   // The message the keys are on, else the newest: its source from the server, as a file.
   const m = messages[messageFocus()] ?? messages[messages.length - 1];
-  if (m) items.push({ name: "Save as .eml", group: "view", run: () => void saveEml(m.id) });
   // Not the first message: splitting there would change nothing.
-  if (m && messages.indexOf(m) > 0) items.push({ name: "Split the conversation here", group: "sort", run: () => void splitHere(m) });
+  if (m && messages.indexOf(m) > 0) items.push({ name: "Split the conversation here", sub: "More", run: () => void splitHere(m) });
+  if (m) items.push({ name: "Save as .eml", sub: "More", run: () => void saveEml(m.id) });
   return items;
 };
 
@@ -257,8 +259,8 @@ const blocking = (): MenuItem[] => {
   const domain = r?.fromAddr.split("@")[1];
   if (!r || !domain) return [];
   return [
-    { name: `Block ${r.fromName || r.fromAddr}`, group: "block", run: () => void blockSender(false) },
-    { name: `Block everyone at ${domain}`, group: "block", run: () => void blockSender(true) },
+    { name: `Block ${r.fromName || r.fromAddr}`, run: () => void blockSender(false) },
+    { name: `Block everyone at ${domain}`, run: () => void blockSender(true) },
   ];
 };
 
