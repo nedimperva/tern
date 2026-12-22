@@ -28,6 +28,8 @@ Quieter screens: the same app with less on it, and long lists that stay where yo
 
 - The sidebar marks Inbox as where you are on its Other and Starred tabs too.
 - Filter menus near the window's right edge open under their button.
+- Paper trail no longer says "Nothing" above papers that name no amount: it says how many there are.
+- Files no longer shows a scrollbar when there is nothing to list.
 - A newsletter no longer shows beside the reply field while it scrolls under it.
 - HTML mail no longer shows its page title as a line of text above the message. Mail already downloaded is fixed too.
 - Long lists no longer jump back while you scroll or when more mail loads. Switching to another list starts at the top,

@@ -158,7 +158,8 @@ export function PaperScreen() {
     const m = month();
     // "39 papers in the last 12 months", "in December", else the days as the filter says them.
     const over = m !== null ? `in ${monthName(m)}` : range().kind === "12months" ? "in the last 12 months" : `· ${rangeLabel(range())}`;
-    return { over, all: sums(shown()), count: shown().length };
+    const count = shown().length;
+    return { over, all: sums(shown()), count, papers: `${count} ${count === 1 ? "paper" : "papers"}` };
   });
 
   const dismissPaper = (i: Item | undefined) => {
@@ -320,10 +321,21 @@ export function PaperScreen() {
 
       <div class="paper-summary">
         <div class="total">
-          <div class="big">{headline().all.length ? moneyText(headline().all[0][1], headline().all[0][0]) : "Nothing"}</div>
-          <div class="label">
-            {[...headline().all.slice(1).map(([c, n]) => moneyText(n, c)), `${headline().count} ${headline().count === 1 ? "paper" : "papers"} ${headline().over}`].join(", ")}
-          </div>
+          {/* Papers that name no amount have no total to show: how many there are is the headline then. */}
+          <Show
+            when={headline().all.length}
+            fallback={
+              <>
+                <div class="big">{headline().count ? headline().papers : "No papers"}</div>
+                <div class="label">{headline().over.replace(/^· /, "")}</div>
+              </>
+            }
+          >
+            <div class="big">{moneyText(headline().all[0][1], headline().all[0][0])}</div>
+            <div class="label">
+              {[...headline().all.slice(1).map(([c, n]) => moneyText(n, c)), `${headline().papers} ${headline().over}`].join(", ")}
+            </div>
+          </Show>
         </div>
         <fieldset class="chart">
           <legend class="visually-hidden">Each month in {mainCurrency() ?? "the main currency"}; pick one to see it</legend>
