@@ -160,6 +160,9 @@ policy review. No implementation or real-provider acceptance was completed by th
 - Biome lints the TypeScript (`npm run lint`, formatter off). Its accessibility rules are on: fix what they find; a
   `biome-ignore` needs a reason a reader accepts (a click beside a dialog closes it, Esc does too). cargo deny
   (`deny.toml`) allows only MIT-compatible licences, no GPL/LGPL, and no OpenSSL.
+- Every PR that changes what someone using the app sees adds a line to `CHANGELOG.md` under `## [Unreleased]`, in the user's
+  words. The Changelog check fails without one; write `Changelog: none` on its own line in the PR description when
+  nobody will notice the change.
 
 ## Roadmap
 
