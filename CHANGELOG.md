@@ -27,6 +27,9 @@ Quieter screens: the same app with less on it. New mail is as it was.
 - The sidebar marks Inbox as where you are on its Other and Starred tabs too.
 - Filter menus near the window's right edge open under their button.
 - A newsletter no longer shows beside the reply field while it scrolls under it.
+- HTML mail no longer shows its page title as a line of text above the message. Mail already downloaded is fixed too.
+- Long lists no longer jump back while you scroll or when more mail loads. Switching to another list starts at the top,
+  and loading more mail no longer adds the same message twice.
 
 ## [2.6.1] - 2026-12-03
 

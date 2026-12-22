@@ -270,11 +270,14 @@ fn attachments(msg: &mail_parser::Message) -> Vec<Part> {
 pub fn sanitize_html(html: &str) -> String {
     use std::sync::OnceLock;
     static CLEANER: OnceLock<ammonia::Builder<'static>> = OnceLock::new();
-    CLEANER
+    let clean = CLEANER
         .get_or_init(|| {
             let mut b = ammonia::Builder::default();
             b.add_tags(["style", "font", "center", "body", "html", "head", "meta"])
                 .rm_clean_content_tags(["style"])
+                // A tag ammonia doesn't allow keeps its text, so a `<title>` in the head came out as a line of
+                // text above the mail. Browsers never show it; drop it with its content.
+                .add_clean_content_tags(["title"])
                 .add_generic_attributes([
                     "style",
                     "class",
@@ -299,7 +302,52 @@ pub fn sanitize_html(html: &str) -> String {
             b
         })
         .clean(html)
-        .to_string()
+        .to_string();
+    drop_stored_title(clean)
+}
+
+/// Mail stored before titles were dropped kept the title as bare text among the head's leftovers: the cleaned
+/// HTML starts `<meta>Subject<style>…`. Text that sits before a `<meta>` or `<style>` at the very start can only be
+/// that, since a body's own text comes after the head, so it goes. Read again on the way out, old mail heals too.
+fn drop_stored_title(html: String) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html.as_str();
+    let mut pending_text = "";
+    loop {
+        let trimmed = rest.trim_start();
+        let lead = &rest[..rest.len() - trimmed.len()];
+        let lower = trimmed.get(..7).unwrap_or(trimmed).to_ascii_lowercase();
+        let head_part = if lower.starts_with("<meta") {
+            trimmed.find('>').map(|e| e + 1)
+        } else if lower.starts_with("<style") {
+            trimmed.to_ascii_lowercase().find("</style>").map(|e| e + "</style>".len())
+        } else {
+            None
+        };
+        match head_part {
+            Some(end) => {
+                // A title is one short line; anything longer is real text and stays.
+                if pending_text.len() > 300 || pending_text.contains('<') {
+                    out.push_str(pending_text);
+                }
+                pending_text = "";
+                out.push_str(lead);
+                out.push_str(&trimmed[..end]);
+                rest = &trimmed[end..];
+            }
+            None if pending_text.is_empty() && !trimmed.starts_with('<') && !trimmed.is_empty() => {
+                let end = trimmed.find('<').unwrap_or(trimmed.len());
+                out.push_str(lead);
+                pending_text = &trimmed[..end];
+                rest = &trimmed[end..];
+            }
+            None => {
+                out.push_str(pending_text);
+                out.push_str(rest);
+                return out;
+            }
+        }
+    }
 }
 
 /// The addresses in a raw address-list header ("A <a@x>, b@y"), comma-separated, without names. For headers
@@ -590,5 +638,26 @@ Reply-To: list@x.com\r\nMail-Followup-To: Team <team@x.com>, dan@x.com\r\nSubjec
             assert!(clean.contains(kept), "{kept} should stay: {clean}");
         }
         assert!(clean.contains(r#"href="https://example.com""#));
+    }
+
+    #[test]
+    fn html_title_and_hidden_preheader_stay_hidden() {
+        let dirty = r#"<!DOCTYPE html><html><head><meta charset="utf-8"><title>Azer je odgovorio na „Test Proba :D"</title></head>
+            <body><div style="display:none;max-height:0;overflow:hidden">Preview text</div><p>Hvala</p></body></html>"#;
+        let clean = sanitize_html(dirty);
+        assert!(!clean.contains("Azer je odgovorio"), "the title must not become text: {clean}");
+        assert!(clean.contains("display:none"), "a preheader keeps what hides it: {clean}");
+        assert!(clean.contains("Hvala"));
+    }
+
+    #[test]
+    fn a_title_already_stored_as_text_is_dropped() {
+        let stored = r#"<meta>Azer je odgovorio<style>body{background:#eee}</style><div style="display:none">pre</div><p>Hvala</p>"#;
+        let clean = sanitize_html(stored);
+        assert!(!clean.contains("Azer"), "{clean}");
+        assert!(clean.contains("body{background:#eee}") && clean.contains("pre") && clean.contains("Hvala"));
+        // Text at the start of a body without head parts after it is the mail's own.
+        assert_eq!(sanitize_html("Hello there<p>x</p>"), "Hello there<p>x</p>");
+        assert!(sanitize_html("<meta>Hi<p>x</p>").contains("Hi"));
     }
 }
