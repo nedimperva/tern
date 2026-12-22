@@ -33,6 +33,10 @@ Quieter screens: the same app with less on it, and long lists that stay where yo
 - Long lists no longer jump back while you scroll or when more mail loads. Switching to another list starts at the top,
   and loading more mail no longer adds the same message twice.
 
+### Security
+
+- The libraries Tern sends mail and reads JSON with are updated for published security advisories.
+
 ## [2.6.1] - 2026-12-03
 
 Reliable deletion from Trash, Gmail and Search, and a calmer, more accurate search.
