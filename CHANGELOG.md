@@ -45,6 +45,7 @@ it), so 2.7 can't open it afterwards.
 ### Fixed
 
 - `Ctrl+U` works in the installed app: it unsubscribes from a list, and underlines while you write.
+- The library that cleans the HTML of a mail is updated for a security fix published on 2026-12-22 (RUSTSEC-2026-0716).
 
 ## [2.7.0] - 2026-12-22
 
