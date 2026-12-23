@@ -7,6 +7,45 @@ every release needs one here before it is tagged.
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-23
+
+What you wait for, what is coming, and answering an invitation where you read it. Search, snooze and the morning screen
+got smarter, and mail can be dragged and right-clicked. This version upgrades the mail database (a copy is kept beside
+it), so 2.7 can't open it afterwards.
+
+### Added
+
+- Find in a conversation (`Ctrl+F`): every match marked, how many there are, and a jump to the next one, also in
+  messages and quotes that are folded.
+- Waiting (`g w`): everything you asked that nobody has answered, longest wait first. Send a short nudge you can read
+  first, set a reminder, or let it go.
+- Coming up (`g c`): the bills, bookings, renewals, plans and promises your mail names, by day, each with the sentence
+  it was read from. "Not a date" takes one off.
+- Answer an invitation where you read it: the day, the place, who is coming and what else your mail has that day, then
+  Yes, Maybe or No, with a line of your own if you like. You can change your mind.
+- "From now on, for mail like this…" (right-click a mail → Sender, or the `…` menu): new mail like it goes to a folder,
+  gets a label or skips the inbox. You see what it would have caught before you turn it on. The rules are in Settings →
+  Senders.
+- Right-click a mail for its menu, and drag mail onto a folder, a label, Snoozed, Read later or the inbox.
+- Search filter `filename:` for the names of attached files.
+- A backup can hold some accounts and not others: turn one off in Settings → Backup and nothing of it goes in, not its
+  password, signatures, sender choices or address. Each AI key has its own switch too.
+- Text size (`Ctrl +`, `Ctrl -`, `Ctrl 0`) and line length, in Settings → Appearance.
+
+### Changed
+
+- Search shows the three best matches above the newest ones, and offers the person, the label and the files your words
+  name.
+- Snooze reads the mail: when it names a day, the day before and that morning (or an hour before) come first.
+- The morning screen counts only what is still fresh. Older conversations are one line: look through them, let them go,
+  or be asked again in a week.
+- Drag the edges of the sidebar, the list and the companion to the width you like (a double click puts it back). When
+  the window is tight the sidebar folds to icons, so the mail keeps its room.
+
+### Fixed
+
+- `Ctrl+U` works in the installed app: it unsubscribes from a list, and underlines while you write.
+
 ## [2.7.0] - 2026-12-22
 
 Quieter screens: the same app with less on it, and long lists that stay where you scrolled. New mail is as it was.
@@ -896,7 +935,8 @@ The Linux private alpha, and the first installers built from a version tag.
 - Mail HTML renders sandboxed without scripts; remote images wait until you load them.
 - Passwords live only in the system keyring.
 
-[Unreleased]: https://github.com/nedimperva/tern/compare/v2.7.0...HEAD
+[Unreleased]: https://github.com/nedimperva/tern/compare/v2.8.0...HEAD
+[2.8.0]: https://github.com/nedimperva/tern/compare/v2.7.0...v2.8.0
 [2.7.0]: https://github.com/nedimperva/tern/compare/v2.6.1...v2.7.0
 [2.6.1]: https://github.com/nedimperva/tern/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/nedimperva/tern/compare/v2.5.0...v2.6.0
