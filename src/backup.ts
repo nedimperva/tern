@@ -7,8 +7,9 @@
 import type { Account, Signature, Snippet } from "./api";
 import { DEFAULTS, type Settings } from "./settings";
 
-/** What only means something on this computer: when the person was last here, what showed today, the streak. */
-const LOCAL: (keyof Settings)[] = ["lastSeen", "dayShown", "zeroLog", "keyClicks"];
+/** What only means something on this computer: when the person was last here, what showed today, the streak, and what
+ * was let go on the morning, Waiting and Coming up screens (kept by this computer's own ids). */
+const LOCAL: (keyof Settings)[] = ["lastSeen", "dayShown", "zeroLog", "keyClicks", "olderLetGo", "olderAskAt", "waitingLetGo", "comingHidden"];
 
 /** The parts of a backup that are not secret. "senders", "notes" and "styles" live in the engine's database. */
 export type Part = "settings" | "snippets" | "signatures" | "senders" | "notes" | "styles";
@@ -36,34 +37,39 @@ export type Backup = {
 
 const emailOf = (accounts: Account[], id: number | null) => accounts.find((a) => a.id === id)?.email.toLowerCase() ?? null;
 
+/** `leftOut` are accounts, by address, that the person keeps out of the file: nothing of theirs goes in, down to
+ * their address. */
 export function makeBackup(
-  from: { settings: Settings; accounts: Account[]; snippets: Snippet[]; signatures: Signature[]; data?: BackupData; parts?: Part[] },
+  from: { settings: Settings; accounts: Account[]; snippets: Snippet[]; signatures: Signature[]; data?: BackupData; parts?: Part[]; leftOut?: string[] },
   now = new Date(),
 ): Backup {
   const { settings, accounts } = from;
   const parts = PARTS.filter((p) => (from.parts ?? PARTS).includes(p));
   const has = (p: Part) => parts.includes(p);
+  const out = new Set(from.leftOut?.map((e) => e.toLowerCase()));
+  const goes = (email: string | null) => email === null || !out.has(email.toLowerCase());
+  const byAccount = <T>(map: Record<string, T>) => Object.fromEntries(Object.entries(map).filter(([email]) => goes(email)));
   const kept = Object.fromEntries(Object.entries(settings).filter(([k]) => !LOCAL.includes(k as keyof Settings))) as Partial<Settings>;
   const b: Backup = {
     tern: "settings",
     version: 1,
     exported: now.toISOString(),
     parts,
-    settings: has("settings") ? { ...kept, ai: { ...settings.ai, accounts: [] } } : {},
-    aiAccounts: has("settings") ? settings.ai.accounts.flatMap((id) => emailOf(accounts, id) ?? []) : [],
+    settings: has("settings") ? { ...kept, accountColours: byAccount(settings.accountColours), notifyAccounts: byAccount(settings.notifyAccounts), ai: { ...settings.ai, accounts: [] } } : {},
+    aiAccounts: has("settings") ? settings.ai.accounts.flatMap((id) => emailOf(accounts, id) ?? []).filter(goes) : [],
     snippets: has("snippets")
-      ? from.snippets.map((s) => ({ shortcut: s.shortcut, name: s.name, body: s.body, subject: s.subject, cc: s.cc, account: emailOf(accounts, s.accountId) }))
+      ? from.snippets.filter((s) => goes(emailOf(accounts, s.accountId))).map((s) => ({ shortcut: s.shortcut, name: s.name, body: s.body, subject: s.subject, cc: s.cc, account: emailOf(accounts, s.accountId) }))
       : [],
     signatures: has("signatures")
       ? from.signatures.flatMap((s) => {
           const account = emailOf(accounts, s.accountId);
-          return account ? [{ account, name: s.name, body: s.body, html: s.html, custom: !!s.custom, forNew: s.forNew, forReply: s.forReply }] : [];
+          return account && goes(account) ? [{ account, name: s.name, body: s.body, html: s.html, custom: !!s.custom, forNew: s.forNew, forReply: s.forReply }] : [];
         })
       : [],
   };
-  if (has("senders")) b.senders = from.data?.senders ?? [];
+  if (has("senders")) b.senders = (from.data?.senders ?? []).filter((s) => goes(s.account));
   if (has("notes")) b.notes = from.data?.notes ?? [];
-  if (has("styles")) b.styles = from.data?.styles ?? [];
+  if (has("styles")) b.styles = (from.data?.styles ?? []).filter((s) => goes(s.account));
   return b;
 }
 

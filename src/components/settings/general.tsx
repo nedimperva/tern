@@ -1,15 +1,47 @@
 // Appearance, Reading, Compose, About, Notifications and Desktop.
 
-import { createSignal, For, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, onMount, Show } from "solid-js";
 import { api, type About } from "../../api";
-import { omarchyAvailable, ROW_HEIGHTS, setSetting, settings } from "../../settings";
+import { omarchyAvailable, ROW_HEIGHTS, setSetting, settings, TEXT_SIZES } from "../../settings";
 import { labelColour } from "../../colours";
 import { NIGHT_SHIFT, SCENES, TIDE_REPORT } from "../../zero";
 import { radioKeys } from "../../a11y";
 import { Chip, Group, Preview, Row, Segmented, Segments, Select, Switch, Toggle } from "./shared";
 import { Icon } from "../Icon";
 
+/** The text size as a slider. While it is dragged only the preview changes: the whole window growing under the
+ * pointer would move the slider away from it. Letting go sets it everywhere. */
+function TextSize(props: { draft: number; onDraft: (size: number) => void }) {
+  return (
+    <Row title="Text size" help="Ctrl + and Ctrl − change it too, Ctrl 0 puts it back.">
+      <span class="text-size">
+        <span class="small-a" aria-hidden="true">
+          A
+        </span>
+        <input
+          type="range"
+          aria-label="Text size"
+          aria-valuetext={`${props.draft} %`}
+          min={TEXT_SIZES[0]}
+          max={TEXT_SIZES.at(-1)}
+          step={10}
+          value={props.draft}
+          onInput={(e) => props.onDraft(Number(e.currentTarget.value))}
+          onChange={(e) => setSetting("textSize", Number(e.currentTarget.value))}
+        />
+        <span class="big-a" aria-hidden="true">
+          A
+        </span>
+        <output>{props.draft} %</output>
+      </span>
+    </Row>
+  );
+}
+
 export function AppearanceSettings() {
+  const [draft, setDraft] = createSignal(settings.textSize);
+  // Ctrl + and Ctrl − while this page is open.
+  createEffect(() => setDraft(settings.textSize));
   const moods = () => [
     { value: "system" as const, name: "System", note: "Follows your desktop", swatch: "linear-gradient(135deg, #fcfbf9 50%, #201f1d 50%)" },
     { value: "light" as const, name: "Dawn", note: "Warm light", swatch: "#fcfbf9" },
@@ -21,7 +53,7 @@ export function AppearanceSettings() {
   ];
   return (
     <>
-      <LookPreview />
+      <LookPreview scale={draft() / settings.textSize} />
       <section class="settings-group">
         <div class="settings-group-head">
           <h2 id="mood-head">Mood</h2>
@@ -47,6 +79,20 @@ export function AppearanceSettings() {
           </For>
         </div>
       </section>
+      <Group title="Text">
+        <TextSize draft={draft()} onDraft={setDraft} />
+        <Toggle name="designedFollows" title="Designed mail follows" help="Newsletters grow as well, and still fit the column." />
+        <Segments
+          name="lineLength"
+          title="Line length"
+          help="How wide the words of a mail may run."
+          choices={[
+            { label: "Narrow", value: "narrow" },
+            { label: "Normal", value: "normal" },
+            { label: "Wide", value: "wide" },
+          ]}
+        />
+      </Group>
       <Group title="Layout">
         <Segments
           name="density"
@@ -85,14 +131,14 @@ export function AppearanceSettings() {
 
 /** Two list rows and an open message drawn with the list's own classes, so a change of mood or density shows here
  * at once (canvas "Tern polish, now and after", 5). Made-up mail: nothing in it is the person's. */
-function LookPreview() {
+function LookPreview(props: { scale: number }) {
   const rows = [
     { who: "Ada Lovelace", subject: "Offsite", snippet: "Can you bring the Q3 deck?", label: "Work", date: "3:58 PM", unread: true },
     { who: "GitHub", subject: "CI passed", snippet: "All checks have passed.", date: "Thu", unread: false },
   ];
   return (
     <Preview>
-      <div class="look-preview" aria-hidden="true">
+      <div class="look-preview" aria-hidden="true" style={{ zoom: props.scale }}>
       <div class="look-rows">
         {rows.map((r, i) => (
           <div style={{ height: `${ROW_HEIGHTS[settings.density]}px` }}>

@@ -1,6 +1,8 @@
 // One table of keys for the whole app (docs/design/ui.md §5). Each binding names its key, the context it works in,
 // and what it does; the command palette lists the same table, so every key can be found there.
 
+import { wasQuieted } from "./browserKeys";
+
 /** Where the keyboard is: the conversation list, or an open conversation. */
 export type Context = "list" | "conversation";
 
@@ -46,6 +48,9 @@ export function typing(e: KeyboardEvent): boolean {
   return t instanceof HTMLElement && t.isContentEditable;
 }
 
+/** Keys that work while typing and over a dialog too: the palette, quit, and the text size. */
+const ANYWHERE = new Set(["Ctrl+k", "Ctrl+q", "Ctrl++", "Ctrl+=", "Ctrl+-", "Ctrl+0"]);
+
 /**
  * A keydown handler for `bindings`. Chords: after a key that starts one ("g"), the next key completes it; anything
  * else cancels it. Bindings for the current context win over context-free ones with the same key.
@@ -54,12 +59,12 @@ export function keyHandler(bindings: () => Binding[], context: () => Context, bl
   let pending = "";
   return (e: KeyboardEvent) => {
     // Something nearer the keyboard (the compose editor) already handled it: Ctrl+K there is a link.
-    if (e.defaultPrevented) return;
+    if (e.defaultPrevented && !wasQuieted(e)) return;
     const name = keyName(e);
     const all = bindings();
-    // Ctrl+K opens the palette from anywhere, the search field included; everything else waits while a dialog is
+    // A few work from anywhere, the search field included (`ANYWHERE`); everything else waits while a dialog is
     // open or someone is typing (Ctrl+A there selects the text, not every conversation).
-    if (name !== "Ctrl+k" && name !== "Ctrl+q" && (blocked() || typing(e))) return;
+    if (!ANYWHERE.has(name) && (blocked() || typing(e))) return;
     if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
     // Enter or Space on a focused button in the companion presses it, not Reply all: its rows are reached with Tab.
     // Elsewhere a button keeps focus after a click, and Enter there still means the key's own action.

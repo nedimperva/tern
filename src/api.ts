@@ -11,6 +11,8 @@ export type DayStart = {
   since: number;
   newSince: number;
   needYou: ThreadRow[];
+  /** The ones that wait from before the last two weeks: how many, and from when to when (Unix seconds). */
+  older: { count: number; from: number; to: number };
   back: ThreadRow[];
   waiting: ThreadRow[];
   rest: number;
@@ -118,7 +120,9 @@ export type PickedSettings = { text: string | null; locked: boolean };
 export type HeldSecret = { name: string; here: boolean };
 /** What a sealed backup holds, once opened: its settings part, and its secrets by name. Nothing is taken yet. */
 export type UnlockedSettings = { text: string; accounts: HeldSecret[]; aiKeys: HeldSecret[]; todoist: HeldSecret | null };
-/** Which secrets go in a backup, or come out of one (tern_core::backup::SecretParts). */
+/** The secrets that go in a backup, one by one: accounts by address, AI keys by provider (tern_core::backup::SecretPicks). */
+export type SecretPicks = { accounts: string[]; aiKeys: AiProvider[]; todoist: boolean };
+/** Which kinds of secrets to take out of a backup (tern_core::backup::SecretParts). */
 export type SecretParts = { accounts: boolean; aiKeys: boolean; todoist: boolean };
 /** What taking a backup's secrets did: what was added, and what was kept because this computer had its own. */
 export type RestoredSecrets = { added: string[]; present: string[]; aiKeys: string[]; aiKept: string[]; todoist: "added" | "kept" | null };
@@ -275,6 +279,8 @@ export type ThreadMessage = MessageRow & {
   listUnsubscribe: string | null;
   /** The list offers one-click unsubscribe (RFC 8058): `unsubscribe` queues it. */
   oneClick: boolean;
+  /** The calendar part of an invitation, read by `src/invite.ts`. */
+  invite?: string | null;
 };
 /** One conversation in a list: its newest message in the listed folder(s), and the whole conversation's totals. */
 export type ThreadRow = MessageRow & {
@@ -295,6 +301,8 @@ export type ThreadRow = MessageRow & {
   fromServer?: boolean;
   /** Row came from search (message-level identity rather than conversation-level). */
   searchHit?: boolean;
+  /** One of the best matches, which lead a search's results. */
+  best?: boolean;
 };
 /** Where an account's sync stands. */
 export type SyncState = "connecting" | "syncing" | "idle" | "offline" | "auth-failed" | "paused";
@@ -312,6 +320,38 @@ export type Action =
 /** Whether the action moves mail to another folder, so the list it is in loses it. */
 export const moves = (a: Action) => typeof a === "object" || a === "archive" || a === "trash" || a === "junk" || a === "inbox";
 /** A folder, every folder with a role (the unified inbox), or a Gmail label (its folder's id). */
+/** What leads a search's results. `more`: only the newest matches were counted, so the counts are at least that. */
+export type SearchBest = {
+  rows: MessageRow[];
+  person: { name: string; email: string; count: number } | null;
+  label: { name: string; count: number } | null;
+  files: number;
+  more: boolean;
+};
+/** "From now on": mail that fits every part given goes to `place`, read or starred if asked. An empty part fits any. */
+export type Rule = {
+  id: number;
+  accountId: number;
+  /** An address, or "@domain" for everyone there. */
+  from: string;
+  /** Words that all stand in the subject. */
+  subject: string;
+  /** One of the person's own addresses the mail was sent to. */
+  to: string;
+  attachment: boolean;
+  place: "inbox" | "archive" | { folder: string };
+  read: boolean;
+  star: boolean;
+  created: number;
+};
+/** What a rule would have caught in the last year: how many, since when, the newest, and those still in the inbox. */
+export type RuleCatch = { count: number; since: number | null; newest: MessageRow[]; inbox: number[] };
+/** A conversation the person wrote last in: that mail's words, who it went to, and when it comes back if they asked. */
+export type WaitingMail = ThreadRow & { text: string; to: Contact[]; remind: number | null };
+/** A recent mail that may name a day still to come. */
+export type AheadMail = MessageRow & { text: string; mine: boolean; invite?: string | null };
+/** What the person said to an invitation; `uid` is the event's own id. */
+export type InviteAnswer = { accountId: number; uid: string; answer: "yes" | "maybe" | "no" };
 export type Target = { folder: number } | { role: string } | { label: number };
 export type Cursor = { date: number; id: number };
 /** A file attached to a draft (Tern's own copy). */
@@ -343,6 +383,8 @@ export type Draft = {
   htmlSignature?: number | null;
   outBody?: string | null;
   outHtml?: string | null;
+  /** An answer to an invitation, for the organiser's calendar. */
+  calendar?: string | null;
 };
 export type ReplyKind = "reply" | "replyAll" | "forward";
 /** A draft as compose last saved it. */
@@ -451,6 +493,8 @@ export interface Api {
   search(query: string, before: Cursor | null, limit: number): Promise<{ rows: MessageRow[]; partial: boolean; hasMore: boolean }>;
   /** How many messages a search finds in all (idea 107). */
   searchCount(query: string): Promise<number>;
+  /** The best matches of a search, and the person, label and files among what it finds. */
+  searchBest(query: string): Promise<SearchBest>;
   /** These messages as rows, where they are now. */
   messageRows(ids: number[]): Promise<MessageRow[]>;
   /** Each account's server searched for the query's words where mail isn't all here; what it found, newest first. */
@@ -494,6 +538,20 @@ export interface Api {
   allFiles(since: number, until: number): Promise<PersonFile[]>;
   /** Mail that may be a receipt, an invoice or an order since `since`, with its text (Paper trail). */
   paperCandidates(since: number): Promise<[MessageRow, string][]>;
+  waitingCandidates(since: number): Promise<WaitingMail[]>;
+  /** Reminds at `due` if nobody answers the conversation of this message by then; null takes the reminder off. */
+  setFollowUp(id: number, due: number | null): Promise<void>;
+  aheadCandidates(since: number): Promise<AheadMail[]>;
+  /** Reads the calendar part from the server, for mail synced before Tern kept it. */
+  readInvite(id: number): Promise<string | null>;
+  openInvite(id: number): Promise<void>;
+  inviteAnswers(): Promise<InviteAnswer[]>;
+  setInviteAnswer(accountId: number, uid: string, answer: InviteAnswer["answer"] | null): Promise<void>;
+  rules(): Promise<Rule[]>;
+  tryRule(rule: Rule): Promise<RuleCatch>;
+  /** Turns a rule on, and does the same to the mail in `ids` now: its id, and what undoes the second part. */
+  addRule(rule: Rule, ids: number[]): Promise<[number, Applied]>;
+  removeRule(id: number): Promise<void>;
   /** Saves text where the person picks; false when they cancel. */
   saveText(title: string, name: string, text: string): Promise<boolean>;
   /** Whether a Todoist token is saved (nothing is asked of Todoist). */
@@ -535,7 +593,7 @@ export interface Api {
   addImage(picture: Blob): Promise<OutgoingAttachment>;
   /** Saves a backup (src/backup.ts) where the person picks; false if they cancelled. With a passphrase the engine
    * adds the secrets ticked in `secrets` and seals the file. */
-  exportSettings(contents: string, passphrase?: string | null, secrets?: SecretParts | null): Promise<boolean>;
+  exportSettings(contents: string, passphrase?: string | null, secrets?: SecretPicks | null): Promise<boolean>;
   /** A settings file the person picks: its text, or `locked` when it needs `unlockSettings`; null if they cancelled. */
   importSettings(): Promise<PickedSettings | null>;
   /** Opens the sealed file picked last and says what it holds; nothing is taken until `restoreSecrets`. */
@@ -673,6 +731,8 @@ export interface Api {
   openLogs(): Promise<void>;
   /** The window's own frame (the title bar on Windows) in Tern's theme; null follows the system. */
   setWindowTheme(theme: "light" | "dark" | null): void;
+  /** Draws the whole window larger or smaller; 1 is its own size. */
+  setZoom(factor: number): void;
   /** The active Omarchy theme's colours (`name → #rrggbb`, and `mode`), or null without Omarchy. */
   omarchyTheme(): Promise<Record<string, string> | null>;
   /** Called with the new colours each time the Omarchy theme is switched. */
@@ -682,7 +742,10 @@ export interface Api {
   /** Whether the window is maximized, now and after each change; returns the way to stop. */
   onMaximized(f: (maximized: boolean) => void): () => void;
   /** What came in since `since` (Unix seconds) and what needs the person. From the store only. */
-  dayStart(since: number): Promise<DayStart>;
+  /** `letGo`: older mail up to then no longer waits ("Let them go"). */
+  dayStart(since: number, letGo: number): Promise<DayStart>;
+  /** The older conversations `dayStart` counts, newest first. */
+  olderNeed(letGo: number): Promise<ThreadRow[]>;
   /** When each message from someone else arrived since `since`, wherever it is now (the tide report). */
   arrivals(since: number): Promise<number[]>;
   /** The senders who wrote most since `since`, most first (Settings → Who writes most). */
@@ -776,6 +839,7 @@ const tauri: Api = {
   thread: (id) => invoke("thread", { id }),
   search: (query, before, limit) => invoke("search", { query, before, limit }),
   searchCount: (query) => invoke("search_count", { query }),
+  searchBest: (query) => invoke("search_best", { query }),
   messageRows: (ids) => invoke("message_rows", { ids }),
   searchServer: (query) => invoke("search_server", { query }),
   saveEml: (id) => invoke("save_eml", { id }),
@@ -832,6 +896,17 @@ const tauri: Api = {
   personFiles: (email) => invoke("person_files", { email }),
   allFiles: (since, until) => invoke("all_files", { since, until }),
   paperCandidates: (since) => invoke("paper_candidates", { since }),
+  waitingCandidates: (since) => invoke("waiting_candidates", { since }),
+  setFollowUp: (id, due) => invoke("set_follow_up", { id, due }),
+  aheadCandidates: (since) => invoke("ahead_candidates", { since }),
+  readInvite: (id) => invoke("read_invite", { id }),
+  openInvite: (id) => invoke("open_invite", { id }),
+  inviteAnswers: () => invoke("invite_answers"),
+  setInviteAnswer: (accountId, uid, answer) => invoke("set_invite_answer", { accountId, uid, answer }),
+  rules: () => invoke("rules"),
+  tryRule: (rule) => invoke("try_rule", { rule }),
+  addRule: (rule, ids) => invoke("add_rule", { rule, ids }),
+  removeRule: (id) => invoke("remove_rule", { id }),
   saveText: (title, name, text) => invoke("save_text", { title, name, text }),
   todoistConnected: () => invoke("todoist_connected"),
   todoistConnect: (token) => invoke("todoist_connect", { token }),
@@ -941,6 +1016,8 @@ const tauri: Api = {
   openLogs: () => invoke("open_logs"),
   setWindowTheme: (theme) =>
     void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().setTheme(theme).catch(() => {})),
+  setZoom: (factor) =>
+    void import("@tauri-apps/api/webview").then(({ getCurrentWebview }) => getCurrentWebview().setZoom(factor).catch(() => {})),
   omarchyTheme: () => invoke("omarchy_theme"),
   onOmarchyTheme: (f) => void listen<Record<string, string>>("omarchy-theme", (e) => f(e.payload)),
   windowButton: (button) =>
@@ -961,7 +1038,8 @@ const tauri: Api = {
     });
     return () => ((stopped = true), stop?.());
   },
-  dayStart: (since) => invoke("day_start", { since }),
+  dayStart: (since, letGo) => invoke("day_start", { since, letGo }),
+  olderNeed: (letGo) => invoke("older_need", { letGo }),
   arrivals: (since) => invoke("arrivals", { since }),
   senders: (since) => invoke("senders", { since }),
   aiHasKey: (provider) => invoke("ai_has_key", { provider }),
@@ -1073,12 +1151,19 @@ function fake(): Api {
   let nextDraft = 1;
   // Open the page with #big for a mailbox the size the performance targets are set for (about 10,000 conversations).
   const size = location.hash === "#big" ? 25_000 : 5000;
+  // A day this many days from now, as mail writes it.
+  const dayIn = (days: number) => new Date((now + days * 86_400) * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  const weekdayIn = (days: number) => new Date((now + days * 86_400) * 1000).toLocaleDateString("en-GB", { weekday: "long" });
   const SPECIAL: Record<number, { from: string; subject: string; body: string }> = {
     8: { from: "Example Accounts", subject: "Your sign-in code", body: "Hi,\n\nYour verification code is 482913. It expires in 10 minutes.\n\nIf this wasn't you, ignore this mail." },
     3: { from: "Corner Coffee", subject: "Your receipt from Corner Coffee", body: "Thanks for your order!\n\nOrder number: CC-88231\nFlat white x2  €7.80\nCroissant  €3.20\nTotal: €11.00\n\nPaid with card ending 4242." },
-    13: { from: "Rail Example", subject: "Your tickets: Sarajevo to Mostar", body: "Booking confirmation\n\nBooking reference: RX4K9Q\nTotal paid: 24,00 KM\nTravel date: 2 December\n\nShow this mail at the station." },
-    18: { from: "Cloud Host", subject: "Invoice INV-2026-1142 for November", body: "Hello,\n\nYour invoice INV-2026-1142 is ready.\nAmount due: $19.00\nDue date: 1 December 2026\n\nThank you for your business." },
+    13: { from: "Rail Example", subject: "Your tickets: Sarajevo to Mostar", body: `Booking confirmation\n\nBooking reference: RX4K9Q\nTotal paid: 24,00 KM\nTravel date: ${dayIn(15)} at 16:46\n\nShow this mail at the station.` },
+    18: { from: "Cloud Host", subject: "Invoice INV-2026-1142 for November", body: `Hello,\n\nYour invoice INV-2026-1142 is ready.\nAmount due: $19.00\nDue date: ${dayIn(2)}\n\nThank you for your business.` },
     23: { from: "Bookshop", subject: "Order shipped: The Arctic Tern", body: "Good news, your order 55-10293 has shipped.\nOrder total: €18.50\nTracking number: 1Z999AA10123456784" },
+    9: { from: "Grace Hopper", subject: "Design review: can you come?", body: "Hi all,\n\nDoes 14:00 still work for everyone? I have the room until four, so we can run over if we must.\n\nGrace" },
+    28: { from: "Margaret Hamilton", subject: "Lunch by the river", body: `Hi,\n\nIt has been too long. Lunch on ${weekdayIn(2)} at 12:30? I know a place by the river.\n\nMargaret` },
+    33: { from: "Alan Turing", subject: "Numbers for the board", body: `Hello,\n\nThe first draft is attached. I'll send the final sheet by ${weekdayIn(5)}.\n\nAlan` },
+    38: { from: "Cloud Host", subject: "Your subscription renewal", body: `Hello,\n\nYour Cloud Host plan renews on ${dayIn(23)}.\nTotal: $19.00\n\nNothing to do on your side.` },
   };
   let messages: ThreadMessage[] = Array.from({ length: size }, (_, i) => {
     // A sign-in code (idea 114) and a few receipts (idea 115) among the rest, each a conversation of its own.
@@ -1138,6 +1223,62 @@ function fake(): Api {
           : [],
     };
   });
+  // Questions the person asked and nobody answered, for the Waiting screen.
+  const ASKED: [string, string, string, number][] = [
+    ["margaret.hamilton", "Contract renewal, second draft", "Hi Margaret,\n\nThe second draft is attached. Can you confirm clause 7 before I send it to the client?\n\nThanks", 12],
+    ["linus.torvalds", "Keys to the new office", "Hi Linus,\n\nI have two sets. Who has the third set?", 9],
+    ["alan.turing", "Numbers for the board", "Alan, thanks for these. Are these before or after tax?", 4],
+    ["grace.hopper", "Design review", "Hi Grace,\n\nShall I book Studio 4 for the afternoon?", 3],
+    ["ada.lovelace", "Slike s radionice", "Zdravo Ada,\n\nMogu li iskoristiti treću sliku na našoj stranici?\n\nHvala", 2],
+    ["cloud.host", "Moving the server to Frankfurt", "Hello,\n\nWhat is the earliest date you can do?", 6],
+  ];
+  const rules: Rule[] = [
+    { id: 1, accountId: 1, from: "corner.coffee@example.com", subject: "receipt", to: "", attachment: false, place: { folder: "Receipts" }, read: true, star: false, created: now - 86_400 },
+  ];
+  const fits = (r: Rule, m: ThreadMessage) =>
+    m.accountId === r.accountId &&
+    (!r.from || (r.from.startsWith("@") ? m.fromAddr.toLowerCase().endsWith(r.from) : m.fromAddr.toLowerCase() === r.from)) &&
+    r.subject.toLowerCase().split(/\s+/).every((w) => m.subject.toLowerCase().includes(w)) &&
+    (!r.to || m.toAddrs.toLowerCase().includes(r.to.toLowerCase())) &&
+    (!r.attachment || m.hasAttachments);
+  // An invitation for the day the train leaves, so the two show together.
+  const answers = new Map<string, InviteAnswer["answer"]>();
+  const stamp = (days: number, hour: number) => {
+    const d = new Date((now + days * 86_400) * 1000);
+    return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}T${String(hour).padStart(2, "0")}0000`;
+  };
+  const invitation = [
+    "BEGIN:VCALENDAR", "METHOD:REQUEST", "BEGIN:VEVENT", "UID:review-1@example.com", `DTSTART:${stamp(15, 14)}`, `DTEND:${stamp(15, 15)}`,
+    "SUMMARY:Design review", "LOCATION:Studio 4\\, Keizersgracht 120", "ORGANIZER;CN=Grace Hopper:mailto:grace.hopper@example.com",
+    "ATTENDEE;CN=Alan Turing;PARTSTAT=ACCEPTED:mailto:alan.turing@example.com", "ATTENDEE;CN=Ada Lovelace;PARTSTAT=TENTATIVE:mailto:ada.lovelace@example.com",
+    "ATTENDEE;CN=Margaret Hamilton;PARTSTAT=NEEDS-ACTION:mailto:margaret.hamilton@example.com", `ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:${account.email}`,
+    "END:VEVENT", "END:VCALENDAR",
+  ].join("\r\n");
+  for (const m of messages) if (m.subject === "Design review: can you come?") m.invite = invitation;
+  const followUps = new Map<number, number>([[size + 6, now + 2 * 86_400]]);
+  messages.push(
+    ...ASKED.map(([to, subject, text, days], i): ThreadMessage => ({
+      ...messages[4],
+      id: size + 1 + i,
+      accountId: 1,
+      folderId: 3,
+      threadId: `t${(size + i) * 7}`,
+      subject,
+      fromName: account.displayName,
+      fromAddr: account.email,
+      toAddrs: `${to}@example.com`,
+      date: now - days * 86_400,
+      snippet: text.replace(/\s+/g, " "),
+      bodyText: text,
+      bodyHtml: null,
+      messageId: `asked-${i}@example.com`,
+      seen: true,
+      flagged: false,
+      hasAttachments: false,
+      attachments: [],
+      listUnsubscribe: null,
+    })),
+  );
   const listeners: (() => void)[] = [];
   const personNotes = new Map<string, string>();
   const exportListeners: ((p: { done: number; total: number }) => void)[] = [];
@@ -1213,7 +1354,7 @@ function fake(): Api {
   const shelved = new Set<string>();
   // Pictures pasted into compose, by their made-up path, for their previews.
   const pasted = new Map<string, string>();
-  let exported: { contents: string; passphrase: string | null; secrets: SecretParts | null } | null = null;
+  let exported: { contents: string; passphrase: string | null; secrets: SecretPicks | null } | null = null;
   const inInbox = (m: ThreadMessage) => folders.find((f) => f.id === m.folderId)?.role === "inbox";
   const labelsOf = (m: ThreadMessage) => {
     const n = Number(m.threadId.slice(1));
@@ -1397,10 +1538,14 @@ function fake(): Api {
       const noted = terms.includes("has:note");
       const asleep = terms.includes("is:snoozed");
       const hasFolder = terms.some((t) => /^(?:in|label):/.test(t));
-      terms = terms.filter((t) => t !== "is:marked" && t !== "has:note" && t !== "is:snoozed" && !/^(?:in|label):/.test(t));
+      const from = terms.find((t) => t.startsWith("from:"))?.slice(5);
+      const named = terms.find((t) => t.startsWith("filename:"))?.slice(9).replaceAll('"', "");
+      terms = terms.filter((t) => !/^(from|filename):/.test(t) && t !== "is:marked" && t !== "has:note" && t !== "is:snoozed" && !/^(?:in|label):/.test(t));
       const notes = (m: ThreadMessage) => fakeMarks.filter((k) => k.message === m.id).map((k) => `${k.text} ${k.note}`).join(" ");
       const matched = messages
         .filter((m) => hasFolder || (m.folderId !== 4 && m.folderId !== 5))
+        .filter((m) => !from || m.fromAddr.includes(from))
+        .filter((m) => !named || m.attachments.some((a) => a.name.toLowerCase().includes(named)))
         .filter((m) => !marked || fakeMarks.some((k) => k.message === m.id))
         .filter((m) => !noted || fakeMarks.some((k) => k.message === m.id && k.note))
         .filter((m) => !asleep || snoozed.has(m.threadId))
@@ -1411,6 +1556,26 @@ function fake(): Api {
       return { rows, partial: terms.length > 0, hasMore: matched.length > limit };
     },
     messageRows: async (ids) => messages.filter((m) => ids.includes(m.id)).map(row),
+    searchBest: async (query) => {
+      const found = (await api.search(query, null, 100_000)).rows;
+      const terms = query.toLowerCase().split(/\s+/).filter((t) => t && !t.includes(":"));
+      if (!terms.length || !found.length) return { rows: [], person: null, label: null, files: 0, more: false };
+      const score = (m: MessageRow) =>
+        terms.filter((t) => m.subject.toLowerCase().includes(t)).length * 10 + (m.hasAttachments ? 3 : 0) + (m.flagged ? 2 : 0) - Math.min(5, terms.length ? m.subject.length / 20 : 0);
+      const top = [...found].sort((a, b) => score(b) - score(a) || b.date - a.date);
+      const threads = new Set<string>();
+      const rows = top.filter((m) => !threads.has(m.threadId) && threads.add(m.threadId)).slice(0, 3);
+      const by = new Map<string, MessageRow[]>();
+      for (const m of found) if (!m.fromAddr.startsWith("you@")) by.set(m.fromAddr, [...(by.get(m.fromAddr) ?? []), m]);
+      const [who] = [...by.values()].sort((a, b) => b.length - a.length);
+      return {
+        rows,
+        person: who?.length > 1 ? { name: who[0].fromName, email: who[0].fromAddr, count: who.length } : null,
+        label: { name: "Work", count: Math.ceil(found.length / 3) },
+        files: messages.filter((m) => m.attachments.some((a) => terms.every((t) => a.name.toLowerCase().includes(t)))).length,
+        more: false,
+      };
+    },
     searchCount: async (query) => {
       const hasFolder = /\b(?:in|label):/i.test(query);
       const terms = query.toLowerCase().split(/\s+/).filter((t) => t && !t.includes(":"));
@@ -1450,9 +1615,13 @@ function fake(): Api {
       changed();
       return true;
     },
-    send: async (_a, _d, _delay, draftId) => {
+    send: async (_a, _d, delay, draftId) => {
       if (draftId != null) drafts.delete(draftId);
-      return [nextToken++];
+      const token = nextToken++;
+      // Until it goes out it can be taken back, as in the engine.
+      pending.set(token, () => {});
+      setTimeout(() => pending.delete(token), (delay ?? 5) * 1000);
+      return [token];
     },
     sendNow: async (id) => {
       waiting = waiting.filter((w) => w.id !== id);
@@ -1492,18 +1661,18 @@ function fake(): Api {
     importSettings: async () => exported && (exported.passphrase ? { text: null, locked: true } : { text: exported.contents, locked: false }),
     unlockSettings: async (passphrase) => {
       if (!exported || passphrase !== exported.passphrase) throw "That passphrase doesn't open this file.";
-      const s = exported.secrets ?? { accounts: true, aiKeys: true, todoist: true };
-      const keys = (["anthropic", "openai", "gemini"] as const).filter((p) => localStorage.getItem(`tern.fake.aiKey.${p}`) != null);
+      const s = exported.secrets ?? { accounts: [], aiKeys: [], todoist: false };
+      const keys = s.aiKeys.filter((p) => localStorage.getItem(`tern.fake.aiKey.${p}`) != null);
       return {
         text: exported.contents,
-        accounts: s.accounts ? [{ name: account.email, here: true }] : [],
-        aiKeys: s.aiKeys ? keys.map((p) => ({ name: p === "anthropic" ? "Anthropic" : p === "openai" ? "OpenAI" : "Google", here: true })) : [],
+        accounts: s.accounts.map((name) => ({ name, here: true })),
+        aiKeys: keys.map((p) => ({ name: p === "anthropic" ? "Anthropic" : p === "openai" ? "OpenAI" : "Google", here: true })),
         todoist: s.todoist && todoistToken ? { name: "Todoist", here: true } : null,
       };
     },
     restoreSecrets: async (parts) => ({
       added: [],
-      present: parts.accounts && exported?.secrets?.accounts !== false ? [account.email] : [],
+      present: parts.accounts ? (exported?.secrets?.accounts ?? []) : [],
       aiKeys: [],
       aiKept: [],
       todoist: parts.todoist && todoistToken ? "kept" : null,
@@ -1636,6 +1805,62 @@ function fake(): Api {
         .filter((m) => m.date >= since && /receipt|invoice|order|ticket|booking/i.test(m.subject))
         .sort((a, b) => b.date - a.date)
         .map((m) => [row(m), m.bodyText ?? ""] as [MessageRow, string]),
+    waitingCandidates: async (since) =>
+      messages
+        .filter((m) => m.folderId === 3 && (m.date >= since || followUps.has(m.id)) && !messages.some((o) => o.threadId === m.threadId && o.date > m.date))
+        .sort((a, b) => b.date - a.date)
+        .map((m) => ({
+          ...row(m),
+          count: 1,
+          unread: 0,
+          participants: ["me"],
+          snoozedUntil: null,
+          text: m.bodyText ?? "",
+          to: m.toAddrs.split(", ").map((email) => ({ email, name: email.split("@")[0].split(".").map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") })),
+          remind: followUps.get(m.id) ?? null,
+        })),
+    setFollowUp: async (id, due) => {
+      if (due == null) followUps.delete(id);
+      else followUps.set(id, due);
+      changed();
+    },
+    aheadCandidates: async (since) =>
+      messages
+        .filter((m) => m.date >= since && m.folderId !== 4 && !m.listUnsubscribe)
+        .sort((a, b) => b.date - a.date)
+        .slice(0, 80)
+        .map((m) => ({ ...row(m), text: m.bodyText ?? "", mine: m.folderId === 3, invite: m.invite })),
+    readInvite: async (id) => {
+      await new Promise((r) => setTimeout(r, 700));
+      const m = messages.find((x) => x.id === id);
+      if (m) m.invite = invitation;
+      return invitation;
+    },
+    openInvite: async () => {},
+    inviteAnswers: async () => [...answers].map(([key, answer]) => ({ accountId: Number(key.split(":")[0]), uid: key.slice(key.indexOf(":") + 1), answer })),
+    setInviteAnswer: async (accountId, uid, answer) => {
+      if (answer) answers.set(`${accountId}:${uid}`, answer);
+      else answers.delete(`${accountId}:${uid}`);
+    },
+    rules: async () => [...rules],
+    tryRule: async (rule) => {
+      const hit = messages.filter((m) => m.date >= now - 365 * 86_400 && [1, 2, 6, 9].includes(m.folderId) && fits(rule, m)).sort((a, b) => b.date - a.date);
+      return { count: hit.length, since: hit.length ? hit[hit.length - 1].date : null, newest: hit.slice(0, 100).map(row), inbox: hit.filter((m) => m.folderId === 1 || m.folderId === 9).map((m) => m.id) };
+    },
+    addRule: async (rule, ids) => {
+      const id = Math.max(0, ...rules.map((r) => r.id)) + 1;
+      rules.push({ ...rule, id, created: now });
+      const token: number[] = [];
+      if (rule.read) token.push(...(await api.apply(ids, "markRead")).token);
+      if (rule.star) token.push(...(await api.apply(ids, "star")).token);
+      const place = rule.place;
+      if (place !== "inbox") {
+        const to = typeof place === "string" ? undefined : folders.find((f) => f.accountId === rule.accountId && f.name === place.folder && f.role !== "label");
+        token.push(...(await api.apply(ids, to ? { moveTo: to.id } : "archive")).token);
+      }
+      return [id, { token, accounts: [rule.accountId], drafts: [] }];
+    },
+    removeRule: async (id) => void rules.splice(rules.findIndex((r) => r.id === id), 1),
     saveText: async (_title, name, text) => {
       console.log(name, text);
       return true;
@@ -1857,8 +2082,11 @@ function fake(): Api {
       const h = /^(\d+)\s*h/.exec(t);
       if (h) return Math.floor(Date.now() / 1000) + Number(h[1]) * 3600;
       const d = new Date();
-      d.setDate(d.getDate() + 1);
-      d.setHours(8, 0, 0, 0);
+      if (t === "later") return Math.floor(Date.now() / 1000) + 3 * 3600;
+      if (t === "tonight") return d.getHours() >= 18 ? null : Math.floor(d.setHours(18, 0, 0, 0) / 1000);
+      const to = { weekend: 6, "next week": 1, mon: 1 }[t];
+      d.setDate(d.getDate() + (to === undefined ? 1 : (to - d.getDay() + 7) % 7 || 7));
+      d.setHours(to === 6 ? 9 : 8, 0, 0, 0);
       return Math.floor(d.getTime() / 1000);
     },
     snippets: async () => [...snippets].sort((a, b) => b.used - a.used),
@@ -1937,6 +2165,7 @@ function fake(): Api {
     }),
     openLogs: async () => {},
     setWindowTheme: () => {},
+    setZoom: (factor) => document.documentElement.style.setProperty("zoom", String(factor)),
     omarchyTheme: async () => null,
     onOmarchyTheme: () => {},
     windowButton: () => {},
@@ -1954,7 +2183,8 @@ function fake(): Api {
       return [...by.values()].sort((a, b) => b.count - a.count);
     },
     arrivals: async (since) => messages.filter((m) => m.date > since && m.folderId !== 3).map((m) => m.date),
-    dayStart: async (since) => {
+    olderNeed: async (letGo) => fakeOlder.filter((r) => r.date > letGo),
+    dayStart: async (since, letGo) => {
       const inbox = messages.filter((m) => m.folderId === 1);
       const latest = new Map<string, (typeof messages)[number]>();
       for (const m of inbox) if (!latest.has(m.threadId) || latest.get(m.threadId)!.date < m.date) latest.set(m.threadId, m);
@@ -1963,7 +2193,8 @@ function fake(): Api {
       return {
         since,
         newSince: rows.filter((r) => r.date > since).length,
-        needYou: people.sort((a, b) => a.date - b.date).slice(0, 5),
+        needYou: people.sort((a, b) => b.date - a.date).slice(0, 3),
+        older: older(letGo, people.slice(3)),
         back: people.slice(5, 7),
         waiting: people.slice(7, 8),
         rest: rows.filter((r) => r.date > since && /github|stripe/i.test(r.fromName)).length,
@@ -2141,6 +2372,16 @@ function fake(): Api {
       return n;
     },
   };
+}
+
+let fakeOlder: ThreadRow[] = [];
+/** The fake's older block: some of its mail as if from months ago. */
+function older(letGo: number, rows: ThreadRow[]) {
+  const day = 86_400;
+  const now = Math.floor(Date.now() / 1000);
+  fakeOlder = rows.slice(0, 40).map((r, i) => ({ ...r, date: now - (15 + i * 7) * day }));
+  const left = fakeOlder.filter((r) => r.date > letGo);
+  return { count: left.length, from: left.at(-1)?.date ?? 0, to: left[0]?.date ?? 0 };
 }
 
 const fakeSummaries = new Map<number, AiSummary>();

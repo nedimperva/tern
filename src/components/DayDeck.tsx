@@ -1,7 +1,7 @@
 import { createEffect, createResource, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { api, type ThreadMessage, type ThreadRow } from "../api";
 import { askReplies, suggestions } from "../ai";
-import { waitingSince } from "../listDays";
+import { waitedFor, waitingSince } from "../listDays";
 import { typing } from "../keys";
 import { aiOn } from "../settings";
 import { AiReplies } from "./AiReplies";
@@ -24,6 +24,8 @@ function words(m: ThreadMessage): string {
  * its newest message and Reply, Snooze, Done or Later. Ends with the inbox as usual. */
 export function DayDeck(props: {
   rows: ThreadRow[];
+  /** The run is through the older ones, not the morning's. */
+  older?: boolean;
   /** Reply to the newest message, starting with `text` when it is a suggested reply. */
   onReply: (m: ThreadMessage, text?: string) => void;
   /** Snooze it; `then` runs once a time was picked. */
@@ -98,7 +100,7 @@ export function DayDeck(props: {
   return (
     <div class="day-deck" role="dialog" aria-label="One at a time">
       <header>
-        <strong>Your morning</strong>
+        <strong>{props.older ? "Older conversations" : "Your morning"}</strong>
         <Show when={!finished()}>
           <span>
             {Math.min(at() + 1, left().length)} of {left().length}
@@ -117,7 +119,7 @@ export function DayDeck(props: {
           when={!finished()}
           fallback={
             <div class="deck-end">
-              <h2>That's everything that needed you.</h2>
+              <h2>{props.older ? "That's all the older ones." : "That's everything that needed you."}</h2>
               <button class="primary" onClick={props.onClose}>
                 Go to the inbox <kbd>Enter</kbd>
               </button>
@@ -128,7 +130,7 @@ export function DayDeck(props: {
           <article class="deck-card">
             <div class="who">
               <strong>{row()!.fromName || row()!.fromAddr}</strong>
-              <span>waiting since {waitingSince(row()!.date)}</span>
+              <span>{props.older ? waitedFor(row()!.date) : `waiting since ${waitingSince(row()!.date)}`}</span>
               <span class="spacer" />
               <Show when={row()!.count > 1}>
                 <span class="count">{row()!.count} messages</span>

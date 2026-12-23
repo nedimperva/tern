@@ -123,7 +123,9 @@ const page = (remote: boolean, css: string, html: string) => `<!doctype html><ht
 
 /** Sizes a mail's frame to its content: the mail's own height, never the frame's current one (which only ever
  * grew, leaving space below a mail shown after a taller one), and mail laid out wider than the frame (fixed-width
- * tables, as Apple's) shrunk to fit, as other mail apps do, rather than cut off at the right. */
+ * tables, as Apple's) shrunk to fit, as other mail apps do, rather than cut off at the right. A frame with
+ * `data-base` starts from that zoom instead of its own size: designed mail kept as sent while the text around it is
+ * larger or smaller (Settings → Appearance). */
 export function fitFrame(frame: HTMLIFrameElement, doc: Document) {
   const body = doc.body;
   if (!body) return;
@@ -142,26 +144,35 @@ export function fitFrame(frame: HTMLIFrameElement, doc: Document) {
   // The zoom is worked out again only when the frame's width changed or the mail no longer fits (a picture came
   // in). Resetting it on every resize made the body change size, which fired the observer that calls this, around
   // and around: the mail flashed, many times a second.
-  if (frame.dataset.room !== String(room) || overflows()) {
-    frame.dataset.room = String(room);
+  const base = Number(frame.dataset.base) || 1;
+  const key = base === 1 ? String(room) : `${room}/${base}`;
+  if (frame.dataset.room !== key || overflows()) {
+    frame.dataset.room = key;
     body.style.zoom = "";
     const wide = Math.max(body.scrollWidth, doc.documentElement.scrollWidth);
-    if (room > 0 && wide > room + 1) body.style.zoom = String(room / wide);
+    const fit = room > 0 && wide > room + 1 ? Math.min(base, room / wide) : base;
+    if (fit !== 1) body.style.zoom = String(fit);
   }
   const zoom = Number.parseFloat(body.style.zoom) || 1;
   const height = `${Math.ceil(Math.max(body.getBoundingClientRect().height, body.scrollHeight * zoom))}px`;
   if (frame.style.height !== height) frame.style.height = height;
 }
 
+/** How wide a mail's words may run (Settings → Appearance → Line length). The column sets it (`--read-w`); these keep
+ * the words inside a frame in step, and the reading view's larger type to its own measure. */
+export type LineLength = "narrow" | "normal" | "wide";
+const TEXT_WIDTH: Record<LineLength, string> = { narrow: "72ch", normal: "72ch", wide: "none" };
+const READING_WIDTH: Record<LineLength, string> = { narrow: "50ch", normal: "62ch", wide: "80ch" };
+
 /** Text mail in Tern's type, on the app's own background: the sender's fonts and colours give way, so it reads
  * like the rest of Tern and follows dark mode. Links, sizes and emphasis stay. */
-export function textFrame(html: string, remote: boolean, t: FrameTheme, size = 15): string {
+export function textFrame(html: string, remote: boolean, t: FrameTheme, size = 15, line: LineLength = "normal"): string {
   return page(
     remote,
     `${FONT_FACES}
   :root{color-scheme:${t.dark ? "dark" : "light"}}
   html,body{margin:0;padding:0;background:transparent;overflow:hidden}
-  body{padding:2px 0 4px;max-width:72ch;color:${t.fg0};font:${size}px/${size > 15 ? 1.7 : 1.65} "Inter Variable","Inter",system-ui,sans-serif;word-wrap:break-word}
+  body{padding:2px 0 4px;max-width:${TEXT_WIDTH[line]};color:${t.fg0};font:${size}px/${size > 15 ? 1.7 : 1.65} "Inter Variable","Inter",system-ui,sans-serif;word-wrap:break-word}
   body *:not(a){color:inherit!important;background-color:transparent!important;font-family:inherit!important}
   a{color:${t.accent}!important;text-decoration-color:color-mix(in srgb,${t.accent} 40%,transparent);text-underline-offset:2px}
   body blockquote{margin:8px 0!important;padding:2px 0 2px 12px!important;border:0!important;border-left:3px solid ${t.line}!important;color:${t.fg1}!important}
@@ -356,13 +367,13 @@ function escape(s: string): string {
 }
 
 /** The reading view's frame: Tern's colours with a book face for long text. */
-export function readingFrame(html: string, remote: boolean, t: FrameTheme): string {
+export function readingFrame(html: string, remote: boolean, t: FrameTheme, line: LineLength = "normal"): string {
   return page(
     remote,
     `${FONT_FACES}
   :root{color-scheme:${t.dark ? "dark" : "light"}}
   html,body{margin:0;padding:0;background:transparent;overflow:hidden}
-  body{padding:2px 0 8px;max-width:62ch;margin:0 auto;color:${t.fg0};font:17px/1.7 "Source Serif 4","Iowan Old Style","Charter",Georgia,serif;word-wrap:break-word}
+  body{padding:2px 0 8px;max-width:${READING_WIDTH[line]};margin:0 auto;color:${t.fg0};font:17px/1.7 "Source Serif 4","Iowan Old Style","Charter",Georgia,serif;word-wrap:break-word}
   h2,h3{font-family:"Inter Variable","Inter",system-ui,sans-serif;line-height:1.3;margin:18px 0 8px}
   h2{font-size:22px} h3{font-size:17px}
   p{margin:0 0 14px}

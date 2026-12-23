@@ -58,7 +58,15 @@ impl Store {
         Ok(uids)
     }
 
-    pub fn insert_messages(&self, account_id: i64, folder_id: i64, messages: &[NewMessage]) -> Result<()> {
+    /// Adds messages that came from the server and returns the rows that are new here (not ones moved on this
+    /// device, which get their uid).
+    pub fn insert_messages(
+        &self,
+        account_id: i64,
+        folder_id: i64,
+        messages: &[NewMessage],
+    ) -> Result<Vec<i64>> {
+        let mut new = Vec::new();
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let me = own_addresses(&tx, account_id)?;
@@ -103,12 +111,13 @@ impl Store {
                 continue;
             }
             let id = tx.last_insert_rowid();
+            new.push(id);
             // After reading the row id: this inserts too.
             note_people(&tx, &me, m)?;
             if !m.headers_only {
                 tx.execute(
-                    "INSERT INTO bodies (message_id, text, html) VALUES (?1, ?2, ?3)",
-                    params![id, m.body_text, m.body_html],
+                    "INSERT INTO bodies (message_id, text, html, invite) VALUES (?1, ?2, ?3, ?4)",
+                    params![id, m.body_text, m.body_html, m.invite],
                 )?;
             }
             tx.execute(
@@ -117,7 +126,7 @@ impl Store {
             )?;
         }
         tx.commit()?;
-        Ok(())
+        Ok(new)
     }
 
     /// Adds bodies to rows that arrived as headers only: snippet, attachment marker, the body itself, and the body
@@ -145,8 +154,8 @@ impl Store {
                 params![id, m.snippet, m.has_attachments, m.parts.as_ref().map(serde_json::to_string).transpose()?],
             )?;
             tx.execute(
-                "INSERT OR REPLACE INTO bodies (message_id, text, html) VALUES (?1, ?2, ?3)",
-                params![id, m.body_text, m.body_html],
+                "INSERT OR REPLACE INTO bodies (message_id, text, html, invite) VALUES (?1, ?2, ?3, ?4)",
+                params![id, m.body_text, m.body_html, m.invite],
             )?;
             // The index is contentless: replace the headers-only entry with one that has the body.
             tx.execute("DELETE FROM messages_fts WHERE rowid = ?1", [id])?;

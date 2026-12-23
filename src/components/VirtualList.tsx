@@ -15,6 +15,8 @@ export function VirtualList<T>(props: {
   heading?: (item: T, above: T | undefined) => string | null;
   headingHeight?: number;
   resetKey?: string | number;
+  /** The menu key while the list itself has the focus. */
+  onMenuKey?: (e: MouseEvent) => void;
   children: (item: T, index: () => number) => JSX.Element;
 }) {
   let el!: HTMLDivElement;
@@ -146,6 +148,7 @@ export function VirtualList<T>(props: {
       aria-multiselectable="true"
       aria-activedescendant={props.activeId}
       tabIndex={0}
+      onContextMenu={(e) => e.target === el && props.onMenuKey?.(e)}
       onScroll={onScroll}
     >
       <div style={{ height: `${layout().total}px`, position: "relative" }}>

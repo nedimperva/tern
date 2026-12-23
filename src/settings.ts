@@ -3,6 +3,7 @@
 import { createEffect, createRoot, createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
 import { api, type AiProvider } from "./api";
+import type { LineLength } from "./mailview";
 
 
 export type Settings = {
@@ -10,8 +11,18 @@ export type Settings = {
    * Night Sea, and "omarchy" follows the Omarchy theme (Linux), or the system without one. */
   theme: "system" | "light" | "dark" | "sea" | "omarchy";
   density: "dense" | "comfortable" | "spacious";
+  /** How big everything is drawn, in percent (`TEXT_SIZES`); Ctrl + and Ctrl − step it. */
+  textSize: number;
+  /** Designed mail (newsletters, receipts) grows and shrinks with the text size too. */
+  designedFollows: boolean;
+  /** How wide the words of a mail may run. */
+  lineLength: LineLength;
   /** The sidebar (accounts and folders) stays open beside the list in a wide enough window. */
   sidebar: boolean;
+  /** Columns dragged to a width, in px; 0 is the column's own (src/panes.ts). */
+  sideWidth: number;
+  listWidth: number;
+  companionWidth: number;
   /** "auto": beside the list in a wide window, over it in a narrow one. */
   openMode: "auto" | "split" | "full";
   /** The Files screen as a list with a preview beside it, or as a grid of cards. */
@@ -46,6 +57,10 @@ export type Settings = {
   companionCounts: boolean;
   /** Promises ticked off in the companion, by key (`src/promises.ts`). */
   promisesDone: string[];
+  /** Conversations "Let it go" took off the Waiting screen (`src/waiting.ts`), the newest 500. */
+  waitingLetGo: string[];
+  /** What "Not a date" took off Coming up (`src/coming.ts`), the newest 500. */
+  comingHidden: string[];
   /** A soft wing beat when mail leaves the outbox. */
   wingBeat: boolean;
   /** Quiet hours, "HH:MM" local time; no notifications from one to the other. Empty: none (read by the engine). */
@@ -82,7 +97,10 @@ export type Settings = {
   lastSeen: number;
   /** The local day the morning screen last showed ("2026-10-26"), so it shows once a day. */
   dayShown: string;
-  /** The local day the line above the inbox was put away. */
+  /** The morning screen's older conversations up to here (Unix seconds) no longer wait: "Let them go". */
+  olderLetGo: number;
+  /** "Not now": the older ones keep off the morning screen until then (Unix seconds). */
+  olderAskAt: number;
   /** Searches kept in the rail and the command palette, as typed. */
   savedSearches: string[];
   /** Colours picked for accounts, by address (lowercase), in place of the palette's (src/colours.ts). */
@@ -145,7 +163,13 @@ export const DEFAULTS: Settings = {
   translateTo: "",
   groups: [],
   density: "dense",
+  textSize: 100,
+  designedFollows: true,
+  lineLength: "normal",
   sidebar: true,
+  sideWidth: 0,
+  listWidth: 0,
+  companionWidth: 0,
   openMode: "auto",
   filesView: "list",
   paperBy: "month",
@@ -163,6 +187,8 @@ export const DEFAULTS: Settings = {
   companion: false,
   companionCounts: false,
   promisesDone: [],
+  waitingLetGo: [],
+  comingHidden: [],
   notifyOther: false,
   quietFrom: "",
   quietTo: "",
@@ -181,6 +207,8 @@ export const DEFAULTS: Settings = {
   dayStart: "screen",
   lastSeen: 0,
   dayShown: "",
+  olderLetGo: 0,
+  olderAskAt: 0,
   savedSearches: [],
   accountColours: {},
   notifyAccounts: {},
@@ -317,6 +345,22 @@ function light(hex: string) {
   const [r, g, b] = c.map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179;
 }
+
+/** The sizes the slider stops at, in percent. */
+export const TEXT_SIZES = [90, 100, 110, 120, 130];
+
+/** Text one size up or down (Ctrl + and Ctrl −), or back to 100 % (Ctrl 0). Returns the size it is now. */
+export function stepTextSize(by: 1 | -1 | 0): number {
+  const at = TEXT_SIZES.indexOf(settings.textSize);
+  const next = by === 0 ? 100 : (TEXT_SIZES[Math.max(0, Math.min(TEXT_SIZES.length - 1, (at < 0 ? 1 : at) + by))] ?? 100);
+  if (next !== settings.textSize) setSetting("textSize", next);
+  return next;
+}
+
+// The window is zoomed rather than each size changed, so rows, icons and spacing keep their proportions and the
+// layout answers as it would in a narrower window.
+createRoot(() => createEffect(() => api.setZoom(settings.textSize / 100)));
+createRoot(() => createEffect(() => (document.documentElement.dataset.line = settings.lineLength)));
 
 let painted: string[] = [];
 

@@ -334,7 +334,7 @@ fn migration_25_starts_ai_empty_and_keeps_answers_per_model() {
 }
 
 #[test]
-fn the_day_starts_with_who_waits_on_you_longest() {
+fn the_day_starts_with_who_wrote_last() {
     let (store, account, inbox, _) = setup();
     let sent = store.upsert_folder(account, "Sent", "sent").unwrap();
     let mut from_ana = message(1, "Contract", 100);
@@ -354,9 +354,9 @@ fn the_day_starts_with_who_waits_on_you_longest() {
     reply.references = vec!["3@example.com".into()];
     store.insert_messages(account, sent, &[reply]).unwrap();
 
-    let start = store.day_start(150).unwrap();
+    let start = store.day_start(150, 0, 30_000).unwrap();
     let waiting: Vec<&str> = start.need_you.iter().map(|t| t.latest.subject.as_str()).collect();
-    assert_eq!(waiting, ["Contract", "Numbers"], "longest waiting first, not the answered one, not lists");
+    assert_eq!(waiting, ["Numbers", "Contract"], "newest first, not the answered one, not lists");
     assert_eq!(start.new_since, 3, "conversations with mail after `since`");
     assert_eq!(start.rest, 1, "the list mail is in Other");
     let reading: Vec<(&str, Option<i64>)> =
@@ -368,19 +368,54 @@ fn the_day_starts_with_who_waits_on_you_longest() {
         [(list_id, Some(1)), (-1, None)],
         "Read later's rows, by id"
     );
-    store.read_later(&[start.need_you[1].latest.id], true, 160).unwrap();
-    let shelf: Vec<String> =
-        store.day_start(150).unwrap().to_read.iter().map(|r| r.thread.latest.subject.clone()).collect();
+    store.read_later(&[start.need_you[0].latest.id], true, 160).unwrap();
+    let shelf: Vec<String> = store
+        .day_start(150, 0, 30_000)
+        .unwrap()
+        .to_read
+        .iter()
+        .map(|r| r.thread.latest.subject.clone())
+        .collect();
     assert_eq!(shelf, ["Numbers", "Weekly news"], "the Read later shelf comes first");
-    store.read_later(&[start.need_you[1].latest.id], false, 170).unwrap();
+    store.read_later(&[start.need_you[0].latest.id], false, 170).unwrap();
 
     let ids: Vec<i64> = start.need_you.iter().map(|t| t.latest.id).collect();
     store.snooze(&ids[..1], 10_000, 160).unwrap();
-    assert_eq!(store.day_start(150).unwrap().need_you.len(), 1, "a snoozed one waits out of sight");
+    assert_eq!(
+        store.day_start(150, 0, 30_000).unwrap().need_you.len(),
+        1,
+        "a snoozed one waits out of sight"
+    );
     store.wake_snoozed(20_000).unwrap();
-    let later = store.day_start(15_000).unwrap();
+    let later = store.day_start(15_000, 0, 30_000).unwrap();
     assert_eq!(later.back.len(), 1, "it came back since the person was last here");
-    assert!(store.day_start(25_000).unwrap().back.is_empty(), "and not before");
+    assert!(store.day_start(25_000, 0, 30_000).unwrap().back.is_empty(), "and not before");
+}
+
+#[test]
+fn older_mail_folds_into_one_block() {
+    let (store, account, inbox, _) = setup();
+    let day = 86_400;
+    let now = 100 * day;
+    let mut mail = Vec::new();
+    for (uid, subject, days_ago) in
+        [(1, "Today", 0), (2, "Last week", 8), (3, "Last month", 30), (4, "Long ago", 80)]
+    {
+        let mut m = message(uid, subject, now - days_ago * day);
+        m.from_addr = format!("p{uid}@x.com");
+        mail.push(m);
+    }
+    store.insert_messages(account, inbox, &mail).unwrap();
+    let start = store.day_start(now - day, 0, now).unwrap();
+    let need: Vec<&str> = start.need_you.iter().map(|t| t.latest.subject.as_str()).collect();
+    assert_eq!(need, ["Today", "Last week"]);
+    assert_eq!(start.older, Older { count: 2, from: now - 80 * day, to: now - 30 * day });
+    let rows: Vec<String> = store.older_rows(0, now).unwrap().into_iter().map(|t| t.latest.subject).collect();
+    assert_eq!(rows, ["Last month", "Long ago"], "newest first, to look through");
+    // Letting them go only moves the line they are counted from: the mail stays where it is.
+    let after = store.day_start(now - day, start.older.to, now).unwrap();
+    assert_eq!(after.older.count, 0);
+    assert_eq!(store.list(&ListTarget::Folder(inbox), None, 10).unwrap().len(), 4);
 }
 
 #[test]
@@ -534,6 +569,70 @@ fn mark_all_read_takes_every_unread_message_in_the_list_and_undoes() {
     assert_eq!(store.unread_ids(&ListTarget::Folder(archive)).unwrap().len(), 1);
     assert!(store.undo(&applied.token).unwrap());
     assert_eq!(store.unread_ids(&ListTarget::Role("inbox".into())).unwrap().len(), 2);
+}
+
+#[test]
+fn the_best_matches_lead_and_say_who_and_which_files() {
+    let (store, account, inbox, _) = setup();
+    let work = store.upsert_folder(account, "Work", "other").unwrap();
+    let pdf = Part {
+        section: "2".into(),
+        mime: "application/pdf".into(),
+        encoding: "base64".into(),
+        charset: None,
+        size: 9,
+        name: Some("Contract-signed.pdf".into()),
+        attachment: true,
+    };
+    let from = |uid: u32, who: &str, subject: &str, body: &str, date: i64| NewMessage {
+        from_name: who.into(),
+        from_addr: format!("{}@example.com", who.to_lowercase()),
+        body_text: Some(body.into()),
+        ..message(uid, subject, date)
+    };
+    let signed = NewMessage {
+        has_attachments: true,
+        parts: Some(vec![pdf]),
+        ..from(1, "Margaret", "Signed contract", "Here is the contract with both signatures.", 100)
+    };
+    let terms = NewMessage {
+        list_unsubscribe: Some("<https://x.example/u>".into()),
+        ..from(9, "Shop", "Updated contract", "contract", 900)
+    };
+    let mut mail = vec![signed, terms];
+    for i in 2..=8 {
+        mail.push(from(
+            i,
+            "Alan",
+            &format!("Numbers {i}"),
+            "Without the maintenance contract it is nine percent of all we spent.",
+            100 + i as i64 * 10,
+        ));
+    }
+    store.insert_messages(account, inbox, &mail).unwrap();
+    store
+        .insert_messages(
+            account,
+            work,
+            &[
+                from(20, "Margaret", "Renewal", "The contract, again.", 50),
+                from(21, "Margaret", "Draft", "A contract to sign.", 40),
+            ],
+        )
+        .unwrap();
+
+    let best = store.search_best("contract").unwrap();
+    assert_eq!(best.rows[0].subject, "Signed contract", "the subject and the file beat newer mail");
+    assert_eq!(best.rows.len(), 3);
+    let who = best.person.unwrap();
+    assert_eq!((who.name.as_str(), who.count), ("Alan", 7));
+    assert_eq!(best.label.map(|l| (l.name, l.count)), Some(("Work".into(), 2)));
+    assert_eq!((best.files, best.more), (1, false));
+    assert_eq!(store.search("filename:signed", None, 10).unwrap().rows.len(), 1);
+
+    assert!(store.search_best("is:unread").unwrap().rows.is_empty(), "filters alone rank nothing");
+    let narrowed = store.search_best("contract from:margaret").unwrap();
+    assert!(narrowed.rows.iter().all(|r| r.from_name == "Margaret"));
 }
 
 #[test]
@@ -1583,6 +1682,7 @@ fn draft_to(subject: &str) -> Draft {
         html_signature: None,
         out_body: None,
         out_html: None,
+        calendar: None,
     }
 }
 
@@ -2003,6 +2103,7 @@ fn draft() -> Draft {
         html_signature: None,
         out_body: None,
         out_html: None,
+        calendar: None,
     }
 }
 
@@ -2080,6 +2181,8 @@ fn renumbering_keeps_messages_queued_work_is_about_to_change() {
 fn wind_back(conn: &Connection, version: i64) {
     for from in (version..SCHEMA_VERSION).rev() {
         let undo = match from {
+            39 => "ALTER TABLE bodies DROP COLUMN invite; DROP TABLE invite_answers;",
+            38 => "DROP TABLE rules; DROP TABLE rules_done;",
             37 => "DROP TABLE thread_moves;",
             36 => "ALTER TABLE accounts DROP COLUMN label;",
             35 => "DROP TABLE imports;",
@@ -3039,4 +3142,215 @@ fn filter_search_ids_respects_query_filters() {
     let filtered = store.filter_search_ids("from:alice invoice", &all_ids).unwrap();
     assert_eq!(filtered.len(), 1);
     assert_eq!(filtered[0].from_addr, "alice@example.com");
+}
+
+#[test]
+fn waiting_lists_conversations_the_person_wrote_last_in() {
+    let (store, account, inbox, _) = setup();
+    let sent = store.upsert_folder(account, "Sent", "sent").unwrap();
+    let mine = |uid, subject: &str, to: &str, date| NewMessage {
+        from_addr: "me@example.com".into(),
+        to_addrs: to.into(),
+        ..message(uid, subject, date)
+    };
+    let t = now() - 5 * 86_400;
+    let answered =
+        NewMessage { in_reply_to: Some("2@example.com".into()), ..message(9, "Re: answered", t + 50) };
+    store.insert_messages(account, inbox, &[message(8, "from ada", t)]).unwrap();
+    store
+        .insert_messages(
+            account,
+            sent,
+            &[
+                mine(1, "asked", "ada@example.com, me@example.com", t),
+                mine(2, "answered", "ada@example.com", t),
+                mine(3, "note", "me@example.com", t),
+                mine(4, "long ago", "ada@example.com", t - 200 * 86_400),
+            ],
+        )
+        .unwrap();
+    store.insert_messages(account, inbox, &[answered]).unwrap();
+    let since = now() - 90 * 86_400;
+    let got = store.waiting_candidates(since).unwrap();
+    assert_eq!(got.iter().map(|w| w.thread.latest.subject.as_str()).collect::<Vec<_>>(), ["asked"]);
+    assert_eq!(got[0].to, [Contact { email: "ada@example.com".into(), name: "Ada".into() }]);
+    assert_eq!((got[0].text.as_str(), got[0].remind), ("body of asked", None));
+
+    // A reminder set later, moved, seen on old conversations too, and taken off.
+    let id = got[0].thread.latest.id;
+    let old = store
+        .conn()
+        .query_row("SELECT id FROM messages WHERE subject = 'long ago'", [], |r| r.get(0))
+        .unwrap();
+    store.set_follow_up(id, Some(now() + 10)).unwrap();
+    store.set_follow_up(id, Some(now() + 100)).unwrap();
+    store.set_follow_up(old, Some(now() + 200)).unwrap();
+    let got = store.waiting_candidates(since).unwrap();
+    assert_eq!(got.len(), 2, "the old one shows while it has a reminder");
+    assert!(got[0].remind.unwrap() > now() + 50, "one reminder, the later");
+    assert_eq!(store.check_follow_ups(now() + 150).unwrap().len(), 1);
+    store.set_follow_up(id, None).unwrap();
+    store.set_follow_up(old, None).unwrap();
+    assert_eq!(store.waiting_candidates(since).unwrap().len(), 1);
+}
+
+#[test]
+fn coming_up_reads_recent_mail_from_people() {
+    let (store, account, inbox, _) = setup();
+    let sent = store.upsert_folder(account, "Sent", "sent").unwrap();
+    let trash = store.upsert_folder(account, "Trash", "trash").unwrap();
+    let t = now() - 86_400;
+    let list = NewMessage {
+        list_unsubscribe: Some("<https://example.com/u>".into()),
+        ..message(2, "newsletter", t)
+    };
+    store
+        .insert_messages(
+            account,
+            inbox,
+            &[message(1, "offsite", t), list, message(3, "old", t - 100 * 86_400)],
+        )
+        .unwrap();
+    store
+        .insert_messages(
+            account,
+            sent,
+            &[NewMessage { from_addr: "me@example.com".into(), ..message(4, "sure", t + 1) }],
+        )
+        .unwrap();
+    store.insert_messages(account, trash, &[message(5, "gone", t)]).unwrap();
+    let got = store.ahead_candidates(now() - 60 * 86_400).unwrap();
+    let said: Vec<_> = got.iter().map(|m| (m.message.subject.as_str(), m.mine, m.text.as_str())).collect();
+    assert_eq!(said, [("sure", true, "body of sure"), ("offsite", false, "body of offsite")]);
+}
+
+fn tickets(account_id: i64) -> Rule {
+    Rule {
+        account_id,
+        from: "rail@example.com".into(),
+        subject: "Tickets".into(),
+        place: RulePlace::Folder("Travel".into()),
+        ..Default::default()
+    }
+}
+
+fn from_rail(uid: u32, subject: &str, date: i64) -> NewMessage {
+    NewMessage { from_addr: "Rail@Example.com".into(), ..message(uid, subject, date) }
+}
+
+#[test]
+fn migration_39_keeps_mail_and_adds_rules() {
+    let (store, account, inbox, _) = setup();
+    store.insert_messages(account, inbox, &[message(1, "Plans", 100)]).unwrap();
+    let conn = store.conn.into_inner().unwrap();
+    wind_back(&conn, 38);
+    let store = Store::init(conn).unwrap();
+    assert_eq!(store.list(&ListTarget::Folder(inbox), None, 10).unwrap().len(), 1);
+    store.add_rule(&tickets(account), 200).unwrap();
+    assert_eq!(store.rules().unwrap()[0], Rule { id: 1, created: 200, ..tickets(account) });
+    store.conn().execute("DELETE FROM accounts", []).unwrap();
+    assert!(store.rules().unwrap().is_empty(), "goes with its account");
+}
+
+#[test]
+fn a_rule_sorts_new_mail_once_and_leaves_older_mail() {
+    let (store, account, inbox, _) = setup();
+    let travel = store.upsert_folder(account, "Travel", "other").unwrap();
+    store.add_rule(&Rule { star: true, ..tickets(account) }, 200).unwrap();
+    let run = |batch: &[NewMessage]| {
+        let new = store.insert_messages(account, inbox, batch).unwrap();
+        store.run_rules(account, inbox, &new).unwrap()
+    };
+    let subjects = |folder: i64| -> Vec<String> {
+        store.list(&ListTarget::Folder(folder), None, 10).unwrap().into_iter().map(|r| r.subject).collect()
+    };
+    assert!(
+        !run(&[from_rail(1, "Your tickets", 100), message(2, "Tickets?", 300)]),
+        "older, or someone else"
+    );
+    assert!(run(&[from_rail(3, "Your tickets: Mostar", 300), from_rail(4, "Timetable", 300)]));
+    assert_eq!(subjects(travel), ["Your tickets: Mostar"]);
+    assert_eq!(subjects(inbox).len(), 3);
+    let moved = &store.list(&ListTarget::Folder(travel), None, 10).unwrap()[0];
+    assert!(moved.flagged && !moved.seen, "starred, and still unread");
+    assert_eq!(store.claim_due(account).unwrap().len(), 2, "the server hears of the star and the move");
+
+    // Put back in the inbox by another mail app: it arrives as a new message and stays.
+    assert!(!run(&[NewMessage {
+        message_id: Some("3@example.com".into()),
+        ..from_rail(9, "Your tickets: Mostar", 300)
+    }]));
+}
+
+#[test]
+fn a_rule_whose_folder_is_gone_leaves_the_mail_and_the_sync_alone() {
+    let (store, account, inbox, _) = setup();
+    store.add_rule(&tickets(account), 0).unwrap();
+    let new = store.insert_messages(account, inbox, &[from_rail(1, "Tickets", 100)]).unwrap();
+    assert!(!store.run_rules(account, inbox, &new).unwrap());
+    assert_eq!(store.list(&ListTarget::Folder(inbox), None, 10).unwrap().len(), 1);
+}
+
+#[test]
+fn a_rule_says_what_it_would_have_caught_and_can_be_undone() {
+    let (store, account, inbox, archive) = setup();
+    let travel = store.upsert_folder(account, "Travel", "other").unwrap();
+    let now = 400 * 86_400;
+    let day = |d: i64| now - d * 86_400;
+    let ids = store
+        .insert_messages(
+            account,
+            inbox,
+            &[from_rail(1, "Your tickets", day(3)), message(2, "Tickets", day(3))],
+        )
+        .unwrap();
+    store
+        .insert_messages(
+            account,
+            archive,
+            &[from_rail(3, "Old tickets", day(90)), from_rail(4, "tickets", day(380))],
+        )
+        .unwrap();
+    let rule = tickets(account);
+    let caught = store.try_rule(&rule, now).unwrap();
+    assert_eq!((caught.count, caught.since, &caught.inbox), (2, Some(day(90)), &vec![ids[0]]));
+    let anyone = Rule { from: "@example.com".into(), ..rule.clone() };
+    assert_eq!(store.try_rule(&anyone, now).unwrap().count, 3);
+    let none = Rule { from: String::new(), subject: " ".into(), ..rule.clone() };
+    assert_eq!(store.try_rule(&none, now).unwrap().count, 0);
+    assert!(store.add_rule(&none, now).is_err(), "it would take every mail");
+    assert!(store.add_rule(&Rule { place: RulePlace::Inbox, ..rule.clone() }, now).is_err());
+
+    let applied = store.apply_rule(&Rule { read: true, ..rule }, &caught.inbox, 5).unwrap();
+    assert_eq!(store.list(&ListTarget::Folder(travel), None, 10).unwrap().len(), 1);
+    store.undo(&applied.token).unwrap();
+    let back = store.list(&ListTarget::Folder(inbox), None, 10).unwrap();
+    assert_eq!(back.len(), 2);
+    assert!(back.iter().all(|m| !m.seen));
+}
+
+#[test]
+fn migration_40_keeps_bodies_and_takes_invitations() {
+    let (store, account, inbox, _) = setup();
+    store.insert_messages(account, inbox, &[message(1, "Plans", 100)]).unwrap();
+    let conn = store.conn.into_inner().unwrap();
+    wind_back(&conn, 39);
+    let store = Store::init(conn).unwrap();
+    let ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:7\r\nEND:VEVENT\r\nEND:VCALENDAR";
+    let invited = NewMessage { invite: Some(ics.into()), ..message(2, "Review", 200) };
+    let ids = store.insert_messages(account, inbox, &[invited]).unwrap();
+    assert_eq!(store.thread(ids[0]).unwrap()[0].invite.as_deref(), Some(ics));
+    let old = store.list(&ListTarget::Folder(inbox), None, 10).unwrap()[1].id;
+    let before = store.thread(old).unwrap()[0].clone();
+    assert_eq!((before.body_text.as_deref(), before.invite), (Some("body of Plans"), None));
+    store.set_invite(old, ics).unwrap();
+    let after = store.thread(old).unwrap()[0].clone();
+    assert_eq!((after.body_text.as_deref(), after.invite.as_deref()), (Some("body of Plans"), Some(ics)));
+
+    store.set_invite_answer(account, "7", Some("maybe")).unwrap();
+    store.set_invite_answer(account, "7", Some("yes")).unwrap();
+    let said = InviteAnswer { account_id: account, uid: "7".into(), answer: "yes".into() };
+    assert_eq!(store.invite_answers().unwrap(), [said]);
+    store.set_invite_answer(account, "7", None).unwrap();
+    assert!(store.invite_answers().unwrap().is_empty());
 }

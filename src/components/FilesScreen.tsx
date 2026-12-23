@@ -3,11 +3,12 @@
 // kind, received or sent, size and account; the picked file shows beside the list with the mail it came in, or the
 // files lay out as a grid. Read from this computer: nothing downloads until a file is shown, opened or saved.
 
+import { sidebarKey } from "../app/panes";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { api, type MessageRow, type PersonFile } from "../api";
 import { open } from "../app/conversation";
 import { asRow } from "../app/rows";
-import { accounts, docked, openRow, setFilesOpen, setViewing, toggleSidebar, viewing } from "../app/state";
+import { accounts, docked, openRow, setFilesOpen, setViewing, viewing } from "../app/state";
 import { type DateRange, rangeLabel, span } from "../dateRange";
 import { dayHeading } from "../listDays";
 import { setSetting, settings } from "../settings";
@@ -131,7 +132,7 @@ export function FilesScreen() {
     <section class="tool-screen files-screen" aria-label="Files">
       <header class="screen-head" data-tauri-drag-region="deep">
         <Show when={!docked()}>
-          <button type="button" class="icon-button" onClick={toggleSidebar} title="Show the sidebar (Ctrl+\)" aria-label="Show the sidebar">
+          <button type="button" class="icon-button" onClick={sidebarKey} title="Show the sidebar (Ctrl+\)" aria-label="Show the sidebar">
             <Icon name="panel-left" size={17} />
           </button>
         </Show>

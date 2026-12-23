@@ -3,7 +3,7 @@
 //! Plain words match subject, sender and body as prefixes ("inv acme" finds "Invoice from ACME"); `"exact phrase"`
 //! matches as written; `OR` between words takes either. Filters narrow by fields: `from:` `to:` `cc:` `subject:`
 //! (`me` means the account's own address), `is:unread|read|starred|unstarred|marked|snoozed`,
-//! `has:attachment|note`,
+//! `has:attachment|note`, `filename:` (an attached file's name),
 //! `in:inbox|archive|sent|drafts|trash|spam|<folder>` (`label:` is the same), `before:`/`after:` a date
 //! (YYYY-MM-DD, from local midnight), `newer_than:`/`older_than:` 3d 2w 6m 1y, `larger:`/`smaller:` 500k 5m. A leading `-` excludes.
 //! Anything that is not a known filter is searched as text, so a mistyped filter still finds something.
@@ -175,6 +175,13 @@ fn filter(key: &str, value: &str, now: i64, midnight: fn(i64) -> i64, q: &mut Ve
         "subject" => {
             push(Value::Text(lower));
             "instr(lower(m.subject), ?) > 0".into()
+        }
+        // An attached file's name.
+        "filename" => {
+            push(Value::Text(lower));
+            "(m.has_attachments = 1 AND EXISTS (SELECT 1 FROM json_each(m.parts) p
+                WHERE json_extract(p.value, '$.attachment') AND instr(lower(json_extract(p.value, '$.name')), ?) > 0))"
+                .into()
         }
         "is" => match lower.as_str() {
             "unread" => "m.seen = 0".into(),

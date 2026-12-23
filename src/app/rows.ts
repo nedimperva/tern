@@ -47,6 +47,14 @@ export function sameRow(a: object, b: object): boolean {
   });
 }
 
+/** A search's results with its best matches first, each of them once. */
+export const withBest = (best: ThreadRow[], found: ThreadRow[]): ThreadRow[] => {
+  // A handful of results is read at a glance, and the best ones on top already need no moving.
+  if (!best.length || found.length < 8 || best.every((b) => found.findIndex((r) => r.id === b.id) < best.length && found.some((r) => r.id === b.id))) return found;
+  const ids = new Set(best.map((r) => r.id));
+  return [...best.map((r) => ({ ...r, best: true })), ...found.filter((r) => !ids.has(r.id))];
+};
+
 /** A search hit shown like a conversation row. `searchHit` gives it message-level identity in the results list. */
 export const asRow = (m: MessageRow, searchHit = false): ThreadRow => ({
   ...m,

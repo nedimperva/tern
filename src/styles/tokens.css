@@ -92,6 +92,9 @@
   --window-buttons-w: 0px;
   --side-w: 240px;
 
+  /* How wide the words of a mail run (Settings → Appearance → Line length). */
+  --read-w: 640px;
+
   --participants-w: 180px;
   --font: "Inter Variable", "Inter", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
@@ -101,6 +104,12 @@
   --bg-hover: var(--bg-2);
 }
 
+:root[data-line="narrow"] {
+  --read-w: 540px;
+}
+:root[data-line="wide"] {
+  --read-w: 860px;
+}
 
 :root[data-theme="dark"] {
   --bg-0: #201f1d;

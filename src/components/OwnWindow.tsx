@@ -6,9 +6,11 @@ import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { api, type ThreadMessage } from "../api";
 import { isMine } from "../app/actions";
 import { setAccounts } from "../app/state";
-import { loadSettings } from "../settings";
+import { keyName } from "../keys";
+import { loadSettings, stepTextSize } from "../settings";
 import { AttachmentViewer } from "./AttachmentViewer";
-import { ConversationView } from "./ConversationView";
+import { openFind } from "../find";
+import { ConversationView, selectedText } from "./ConversationView";
 
 /** The message id a conversation window was opened for, from its address; null in the main window. */
 export const ownWindowId = (): number | null => {
@@ -37,7 +39,11 @@ export function OwnWindow(props: { id: number }) {
   const reply = () => void api.replyInMain(messages()[messages().length - 1]?.id ?? props.id);
   const onKey = (e: KeyboardEvent) => {
     if (viewing() || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-    if (e.key === "Escape") closeWindow();
+    const size = { "Ctrl++": 1, "Ctrl+=": 1, "Ctrl+-": -1, "Ctrl+0": 0 }[keyName(e)] as 1 | -1 | 0 | undefined;
+    if (size !== undefined) stepTextSize(size);
+    else if (keyName(e) === "Ctrl+f") openFind(selectedText());
+    else if (e.ctrlKey || e.metaKey) return;
+    else if (e.key === "Escape") closeWindow();
     else if (e.key === "r" || e.key === "Enter") reply();
     else if (e.key === "n" || e.key === "j") setFocused(Math.min(messages().length - 1, focused() + 1));
     else if (e.key === "p" || e.key === "k") setFocused(Math.max(0, focused() - 1));

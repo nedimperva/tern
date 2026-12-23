@@ -1,21 +1,24 @@
 // The window's keys, and the two lists made from them: the conversation's `…` menu and the command palette.
 // App wraps each in a memo.
 
+import { sidebarKey } from "./panes";
 import { api } from "../api";
 import { askReplies, suggestions, summon } from "../ai";
 import type { MenuItem } from "./menu";
 import type { Command } from "../components/CommandBar";
-import { switchReading } from "../components/ConversationView";
+import { selectedText, switchReading } from "../components/ConversationView";
 import { ROLE_NAMES, targetOf } from "../components/Rail";
 import { openScreen } from "../day";
 import { keyLabel, shortName, type Binding } from "../keys";
+import { openFind } from "../find";
 import { jumpHit } from "../hits";
 import { jumpMark, showRange } from "../marks";
 import { glide } from "../motion";
-import { aiOn, omarchyAvailable, setSetting, settings, type Settings } from "../settings";
+import { aiOn, omarchyAvailable, setSetting, settings, stepTextSize, type Settings } from "../settings";
 import {
   accountOf,
   act,
+  aimed,
   blockSender,
   folderName,
   inTrash,
@@ -72,6 +75,8 @@ import {
   setFilesOpen,
   setEml,
   setPaperOpen,
+  setRuleFor,
+  setToolScreen,
   setSettingsOpen,
   setSetup,
   setAskingMail,
@@ -79,7 +84,6 @@ import {
   setSnoozing,
   searching,
   toggleCompanion,
-  toggleSidebar,
   update,
 } from "./state";
 import { late, paused } from "./status";
@@ -115,6 +119,8 @@ export const bindings = (): Binding[] => [
   { keys: "n", name: "Next message", context: "conversation", run: () => moveMessage(1), repeat: true },
   { keys: "p", name: "Previous message", context: "conversation", run: () => moveMessage(-1), repeat: true },
   { keys: "o", name: "Expand or collapse message", context: "conversation", run: () => toggleMessage(messageFocus()) },
+  { keys: "Ctrl+f", name: "Find in this conversation", context: "conversation", run: () => openFind(selectedText()) },
+  { keys: "Ctrl+f", name: "Search", context: "list", run: () => searchBox.input?.focus(), hidden: true },
   { keys: "]", name: "Next mark", context: "conversation", run: () => jumpMark(1), repeat: true },
   // Beside n and p, which step through messages.
   { keys: "N", name: "Next word searched for", context: "conversation", run: () => jumpHit(1, (r) => showRange(r)), repeat: true },
@@ -182,6 +188,8 @@ export const bindings = (): Binding[] => [
   { keys: "g m", name: "Go to Marks (what you marked and noted)", run: () => go({ role: "marked" }) },
   { keys: "g f", name: "All files: every attachment, by kind", run: () => setFilesOpen(true) },
   { keys: "g $", name: "Paper trail: receipts, invoices and orders", run: () => setPaperOpen(true) },
+  { keys: "g w", name: "Waiting for a reply: what you asked and nobody answered", run: () => setToolScreen("waiting") },
+  { keys: "g c", name: "Coming up: the days ahead your mail names", run: () => setToolScreen("coming") },
   { keys: "g s", name: "Go to Starred", run: () => go({ role: "starred" }) },
   { keys: "g e", name: "Go to Done (Archive)", run: () => go({ role: "archive" }) },
   { keys: "g t", name: "Go to Sent", run: () => go({ role: "sent" }) },
@@ -205,14 +213,21 @@ export const bindings = (): Binding[] => [
   { keys: "", name: paused() ? "Resume sync" : "Pause sync", run: () => void api.setSyncPaused(!paused()) },
   ...(update() ? [{ keys: "", name: `Restart to update to ${update()}`, run: restartToUpdate }] : []),
   { keys: "Ctrl+P", name: "Performance overlay", run: () => setPerf(!perf()) },
-  { keys: "Ctrl+\\", name: "Show or hide the sidebar", run: toggleSidebar },
+  { keys: "Ctrl+\\", name: "Show or hide the sidebar", run: sidebarKey },
   { keys: "Ctrl+.", name: "Show or hide the companion", run: toggleCompanion },
+  { keys: "Ctrl++", name: "Larger text", run: () => sayTextSize(1) },
+  // The same key without Shift, on the keyboards where + is over =.
+  { keys: "Ctrl+=", name: "Larger text", run: () => sayTextSize(1), hidden: true },
+  { keys: "Ctrl+-", name: "Smaller text", run: () => sayTextSize(-1) },
+  { keys: "Ctrl+0", name: "Text at its own size", run: () => sayTextSize(0) },
   { keys: "Ctrl+k", name: "Command palette", run: () => setPalette(!palette()), hidden: true },
 ];
 
+const sayTextSize = (by: 1 | -1 | 0) => showToast(`Text size ${stepTextSize(by)} %`, []);
+
 /** The open or focused conversation in a window of its own (idea 123). */
 async function inWindow() {
-  const r = openRow() ?? current();
+  const r = aimed()?.[0] ?? openRow() ?? current();
   if (r) await api.openWindow(r.id, r.subject || "(no subject)").catch((e) => showToast(String(e), []));
 }
 
@@ -232,6 +247,7 @@ const MENU_KEYS: [string, Partial<MenuItem>][] = [
   ["!", { group: "away" }],
   ["#", { group: "away" }],
   ["F", { sub: "View" }],
+  ["Ctrl+f", { sub: "View" }],
   ["O", { sub: "View" }],
   ["Shift+Enter", { sub: "View" }],
   ["v", { sub: "More" }],
@@ -244,13 +260,19 @@ export const menu = (all: Binding[]) => {
   });
   // The last of its group: marking unread, then moving.
   items.splice(items.findIndex((i) => i.group === "away"), 0, { name: "Move to…", group: "sort", run: () => void choose("Move to…") });
-  items.push(...blocking().map((b) => ({ ...b, sub: "Sender" })));
+  items.push(...[...fromNowOn(), ...blocking()].map((b) => ({ ...b, sub: "Sender" })));
   // The message the keys are on, else the newest: its source from the server, as a file.
   const m = messages[messageFocus()] ?? messages[messages.length - 1];
   // Not the first message: splitting there would change nothing.
   if (m && messages.indexOf(m) > 0) items.push({ name: "Split the conversation here", sub: "More", run: () => void splitHere(m) });
   if (m) items.push({ name: "Save as .eml", sub: "More", run: () => void saveEml(m.id) });
   return items;
+};
+
+/** A rule from this mail: the dialog, not a key, since it is made once and then forgotten. */
+const fromNowOn = (): MenuItem[] => {
+  const r = senderHere();
+  return r ? [{ name: `From now on, for mail like this…`, run: () => setRuleFor(r) }] : [];
 };
 
 /** Block the sender, or everyone at their domain: in the menu and the palette, with no key (`B` reads). */
@@ -282,6 +304,7 @@ export const commands = (all: Binding[]): Command[] => [
         { name: "Move sender to Important", group: "Actions", run: () => void moveToSplit(false) },
       ]
     : []),
+  ...fromNowOn().map((b) => ({ ...b, group: "Actions" })),
   ...blocking().map((b) => ({ ...b, group: "Actions" })),
   ...(exportable() ? [{ name: `Export ${exportName()} as mbox`, group: "Actions", run: () => void exportList() }] : []),
   { name: "Import an mbox file…", group: "Actions", run: () => void importMbox() },
@@ -320,7 +343,7 @@ export const commands = (all: Binding[]): Command[] => [
         .filter((f) => accountIds.has(f.accountId) && !here.has(f.id))
         .map((f) => ({
           name: accounts().length > 1 ? `${folderName(f)} — ${accountOf(f.accountId)}` : folderName(f),
-          run: () => void act({ moveTo: f.id }),
+          run: () => void act({ moveTo: f.id }, hit),
         }));
     },
   },

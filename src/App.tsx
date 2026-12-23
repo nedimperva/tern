@@ -6,6 +6,8 @@ import { Compose } from "./components/Compose";
 import { ConversationView } from "./components/ConversationView";
 import { EmlViewer } from "./components/EmlViewer";
 import { ListPane } from "./components/ListPane";
+import { DragCard } from "./components/DragCard";
+import { Splitter } from "./components/Splitter";
 import { Toast } from "./components/Toast";
 import { ProblemsDialog } from "./components/Problems";
 import { Rail } from "./components/Rail";
@@ -13,6 +15,7 @@ import { WindowButtons } from "./components/WindowButtons";
 import { ShortcutSheet } from "./components/ShortcutSheet";
 import { LabelPicker } from "./components/LabelPicker";
 import { SnoozePicker } from "./components/SnoozePicker";
+import { mailTimes } from "./snoozeTimes";
 import { AskMail } from "./components/AskMail";
 import { AttachmentViewer } from "./components/AttachmentViewer";
 import { PerfOverlay } from "./components/PerfOverlay";
@@ -24,7 +27,7 @@ import { closeScreen, deck, screen, start, startDay } from "./day";
 import { keyHandler } from "./keys";
 import { noteKey, watchClicks } from "./coach";
 import { hitWords } from "./hits";
-import { act, discardProblem, isMine, label, labelsOf, onShelf, shelve, snoozeThen, snoozeUntil, targets } from "./app/actions";
+import { act, discardProblem, setAimed, isMine, label, labelsOf, onShelf, shelve, snoozeThen, snoozeUntil, targets } from "./app/actions";
 import { bindings as allBindings, commands as allCommands, menu } from "./app/bindings";
 import { close, open as openConversation, toggleMessage, watchConversation } from "./app/conversation";
 import {
@@ -41,9 +44,10 @@ import {
   send,
   watchCompose,
 } from "./app/composing";
-import { closeDeck, deckRows, doneUpdates, firstName, runDeck } from "./app/deck";
+import { closeDeck, deckRows, doneUpdates, firstName, runDeck, runOlder } from "./app/deck";
 import { forgetSearch, isTarget, go, loadSignatures, onChange, readProgress, refresh, runSearch, watchList } from "./app/list";
 import { checkTodoist } from "./app/tasks";
+import { companionColumn, panes, split, withCompanion } from "./app/panes";
 import { asRow, keyOf } from "./app/rows";
 import {
   accounts,
@@ -53,7 +57,6 @@ import {
   dialog,
   docked,
   expanded,
-  focusMode,
   folders,
   labeling,
   messageFocus,
@@ -103,11 +106,14 @@ import {
   askingMail,
   filesOpen,
   paperOpen,
+  ruleFor,
+  setRuleFor,
+  setToolScreen,
+  toolScreen,
   eml,
   setEml,
   setAskFirst,
   setAskingMail,
-  width,
 } from "./app/state";
 import { clock, held, late, scheduled, watchStatus } from "./app/status";
 import { showToast } from "./app/toast";
@@ -116,38 +122,75 @@ const SettingsPage = lazy(() => import("./components/SettingsPage").then((m) => 
 // The companion loads the first time it opens: most windows never show it.
 const Companion = lazy(() => import("./components/Companion").then((m) => ({ default: m.Companion })));
 const FilesScreen = lazy(() => import("./components/FilesScreen").then((m) => ({ default: m.FilesScreen })));
+const WaitingScreen = lazy(() => import("./components/WaitingScreen").then((m) => ({ default: m.WaitingScreen })));
+const ComingScreen = lazy(() => import("./components/ComingScreen").then((m) => ({ default: m.ComingScreen })));
+const RuleDialog = lazy(() => import("./components/RuleDialog").then((m) => ({ default: m.RuleDialog })));
 const PaperScreen = lazy(() => import("./components/PaperScreen").then((m) => ({ default: m.PaperScreen })));
-
-/** With the "auto" open mode, from this width an open conversation sits beside the list; narrower, it covers it. */
-const SPLIT_WIDTH = 1200;
-/** Below this width there is no room for the list beside a conversation, whatever the setting (§3). */
-const MIN_SPLIT_WIDTH = 960;
 
 /** The main window: the sidebar when it is docked and the rest beside it. No title bar on any system: each column
  * has its own head, and on Windows the window's buttons end the rightmost one. */
 export default function App() {
   if (ownWindowButtons) document.documentElement.dataset.windowButtons = "";
   return (
-    <div class="window" classList={{ docked: docked() }}>
+    <div
+      class="window"
+      classList={{ docked: docked(), icons: docked() && panes().icons }}
+      style={{ "--rail-w": `${panes().side}px`, "--list-w": `${panes().list}px`, "--companion-w": `${panes().companion}px` }}
+    >
       <div class="window-body">
         <Show when={docked()}>
-          <Sidebar docked />
+          <Show when={!panes().icons} fallback={<Sidebar icons />}>
+            <Sidebar docked />
+          </Show>
         </Show>
         <Main />
+        <Edges />
       </div>
       <Show when={ownWindowButtons}>
         <WindowButtons />
       </Show>
       <Toast />
+      <DragCard />
+      <Show when={ruleFor()}>
+        {(m) => (
+          <Suspense>
+            <RuleDialog mail={m()} onClose={() => setRuleFor(null)} />
+          </Suspense>
+        )}
+      </Show>
     </div>
   );
 }
 
-/** Accounts and folders, docked beside the list or sliding over it. */
-function Sidebar(props: { docked: boolean }) {
+/** The edges between the columns, to drag. None over Files, Paper trail and the like: they take the whole width
+ * beside the sidebar. */
+function Edges() {
+  const shown = () => ({
+    side: docked(),
+    list: split() && !toolScreen(),
+    companion: companionColumn() && !toolScreen(),
+  });
+  return (
+    <>
+      <Show when={shown().side && !panes().icons}>
+        <Splitter pane="side" shown={shown()} />
+      </Show>
+      <Show when={shown().list}>
+        <Splitter pane="list" shown={shown()} />
+      </Show>
+      <Show when={shown().companion}>
+        <Splitter pane="companion" shown={shown()} />
+      </Show>
+    </>
+  );
+}
+
+/** Accounts and folders, docked beside the list (as icons when the companion needs the space) or sliding over it. */
+function Sidebar(props: { docked?: boolean; icons?: boolean }) {
   return (
     <Rail
-      docked={props.docked}
+      docked={!!props.docked || !!props.icons}
+      icons={props.icons}
       accounts={accounts()}
       folders={folders()}
       syncStates={syncStates()}
@@ -251,27 +294,15 @@ function Main() {
   });
   onCleanup(() => window.removeEventListener("keydown", onKeyDown));
 
-  // A conversation opened from elsewhere (the morning screen, Ask your mail) that this list doesn't hold gets the
-  // whole window: beside it the list would show nothing of it, often just its empty state.
-  const inList = () => {
-    const open = openRow();
-    return open !== null && rows().some((r) => keyOf(r) === keyOf(open));
-  };
-  const roomForSplit = () =>
-    focusMode() || settings.openMode === "full" || !inList()
-      ? false
-      : width() >= (settings.openMode === "split" ? MIN_SPLIT_WIDTH : SPLIT_WIDTH);
-  const split = () => openRow() !== null && roomForSplit();
-
   return (
     <div
       class="app"
       classList={{
         split: split(),
-        full: openRow() !== null && !roomForSplit(),
-        "with-companion": openRow() !== null && (settings.companion || aiSide()),
+        full: openRow() !== null && !split(),
+        "with-companion": withCompanion(),
         // Files or Paper trail: the list and the open mail stay behind it as they were, scrolled where they were.
-        "on-screen": filesOpen() || paperOpen(),
+        "on-screen": toolScreen() !== null,
       }}
     >
       <Show when={filesOpen()}>
@@ -282,6 +313,16 @@ function Main() {
       <Show when={paperOpen()}>
         <Suspense>
           <PaperScreen />
+        </Suspense>
+      </Show>
+      <Show when={toolScreen() === "waiting"}>
+        <Suspense>
+          <WaitingScreen />
+        </Suspense>
+      </Show>
+      <Show when={toolScreen() === "coming"}>
+        <Suspense>
+          <ComingScreen />
         </Suspense>
       </Show>
       <ListPane split={split()} hits={hits()} needsYou={needsYou()} />
@@ -349,8 +390,8 @@ function Main() {
           />
         </Suspense>
       </Show>
-      <Show when={rail() && !docked()}>
-        <Sidebar docked={false} />
+      <Show when={rail() && (!docked() || panes().icons)}>
+        <Sidebar />
       </Show>
       <Show when={reviewing()}>
         <ProblemsDialog
@@ -388,6 +429,8 @@ function Main() {
         <DayScreen
           name={firstName()}
           onStart={() => runDeck("all")}
+          onWaiting={() => (closeScreen(), setToolScreen("waiting"))}
+          onOlder={() => void runOlder()}
           onDoneUpdates={() => void doneUpdates()}
           onOpen={(row) => {
             closeScreen();
@@ -399,6 +442,7 @@ function Main() {
       <Show when={deck() !== null && start()}>
         <DayDeck
           rows={deckRows()}
+          older={deck() === "older"}
           onReply={(m, text) => void respond(m, "reply", undefined, text)}
           onSnooze={(row, then) => (snoozeThen(then), setSnoozing([row]))}
           onDone={(row) => act("archive", [row])}
@@ -429,7 +473,16 @@ function Main() {
         />
       </Show>
       <Show when={snoozing()}>
-        {(hit) => <SnoozePicker count={hit().length} onPick={(due) => void snoozeUntil(due)} onClose={() => (snoozeThen(null), setSnoozing(null))} />}
+        {(hit) => (
+          <SnoozePicker
+            count={hit().length}
+            // Several mails name several days: the usual times only.
+            fromMail={hit().length === 1 ? async () => mailTimes(await api.thread(hit()[0].id)) : undefined}
+            taken={async () => (await api.listThreads({ role: "snoozed" }, null, 200)).flatMap((r) => r.snoozedUntil ?? [])}
+            onPick={(due) => void snoozeUntil(due)}
+            onClose={() => (snoozeThen(null), setSnoozing(null))}
+          />
+        )}
       </Show>
       <Show when={labeling()}>
         {(hit) => (
@@ -447,7 +500,7 @@ function Main() {
           commands={commands()}
           start={paletteStart()}
           fallback={paletteFallback}
-          onClose={() => batch(() => (setPalette(false), setPaletteStart(undefined)))}
+          onClose={() => batch(() => (setPalette(false), setPaletteStart(undefined), setAimed(null)))}
         />
       </Show>
       <Show when={compose() && !compose()!.inline ? compose() : null} keyed>

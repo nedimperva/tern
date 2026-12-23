@@ -2,13 +2,13 @@
 // and which list is on show.
 
 import { batch, createEffect, createSignal, on } from "solid-js";
-import { api, type Target, type ThreadRow } from "../api";
+import { api, type SearchBest, type Target, type ThreadRow } from "../api";
 import { refreshStart } from "../day";
 import { timeQuery } from "../perf";
 import { wingBeat } from "../sound";
 import { quietNow, setSetting, settings } from "../settings";
 import { ROLE_NAMES } from "../components/Rail";
-import { asRow, keepRows, keyOf, people, rowKey } from "./rows";
+import { asRow, keepRows, keyOf, people, rowKey, withBest } from "./rows";
 import { close, open } from "./conversation";
 import { showToast } from "./toast";
 import {
@@ -32,6 +32,7 @@ import {
   setFocus,
   setFolders,
   setListed,
+  setMailTick,
   setMessages,
   setNewPeople,
   setOpenRow,
@@ -59,6 +60,15 @@ const SEARCH_PAGE = 200;
 
 /** How many messages the search on show finds in all: its rows while they fit a page, else the engine's count. */
 export const [searchTotal, setSearchTotal] = createSignal<number | null>(null);
+
+/** The best matches of the search on show, and who, which label and files its results share. */
+export const [searchBest, setSearchBest] = createSignal<(SearchBest & { query: string }) | null>(null);
+/** How long the results wait for their best matches, so the list seldom shifts under the eye: a search answers well
+ * under this, and one that takes longer shows its results first. */
+const BEST_WAIT_MS = 150;
+/** The best matches are asked for again this long after the last time, as sync changes the mail under a search. */
+const BEST_AGE_MS = 3000;
+let bestAt = 0;
 
 let exhausted = false;
 let generation = 0;
@@ -111,7 +121,26 @@ export async function load() {
   const screening = !q && role() === "new_people";
   const wantRows = screening ? 1000 : sameList ? Math.max(PAGE, rows().length) : PAGE;
   try {
+    const stale = searchBest()?.query !== q || Date.now() - bestAt > BEST_AGE_MS;
+    if (stale) bestAt = Date.now();
+    const best = q && stale ? api.searchBest(q).then((b) => ({ ...b, query: q }), () => null) : null;
     found = q ? await api.search(q, null, want) : null;
+    if (best && ticket === generation) {
+      const got = await Promise.race([best, new Promise<undefined>((r) => setTimeout(() => r(undefined), BEST_WAIT_MS))]);
+      if (ticket !== generation) return;
+      if (got !== undefined) setSearchBest(got);
+      else
+        void best.then((b) => {
+          if (query().trim() !== q) return;
+          setSearchBest(b);
+          if (!b || listed() !== key) return;
+          // Late: the rows on show take them in, and the one in hand stays in hand.
+          const at = focus() > 0 ? current() && rowKey(current()!) : null;
+          const next = withBest(b.rows.map((m) => asRow(m, true)), rows());
+          batch(() => (setRows(next), at && setFocus(Math.max(0, next.findIndex((r) => rowKey(r) === at)))));
+        });
+    }
+    if (!q) setSearchBest(null);
     read = found
       ? found.rows.map((m) => asRow(m, true))
       : await timeQuery(() => api.listThreads(target(), null, wantRows));
@@ -126,7 +155,8 @@ export async function load() {
   // Only under the last page of local results: until then the list still grows.
   const more = !!found && found.hasMore;
   const fromServer = found && !more && serverFound().query === q ? serverFound().rows.filter((r) => !localIds.has(r.id)) : [];
-  const page = screening ? people(read) : [...read, ...fromServer];
+  const top = found && searchBest()?.query === q ? searchBest()!.rows.map((m) => asRow(m, true)) : [];
+  const page = screening ? people(read) : [...withBest(top, read), ...fromServer];
   setPartial(found?.partial ?? false);
   exhausted = found ? !more : screening || page.length < wantRows;
   if (found && !more) setSearchTotal(read.length);
@@ -264,10 +294,14 @@ async function reloadConversation() {
 const CHANGE_MS = 150;
 let changeTimer: number | undefined;
 let changeAgain = false;
+let tickTimer: number | undefined;
 let pending: Set<string> | null = new Set();
 export const onChange = (threads: string[] | null) => {
   void refreshStart();
   readProgress();
+  // Once the changes rest: those screens read many mails' words, too much for every batch of a long sync.
+  clearTimeout(tickTimer);
+  tickTimer = window.setTimeout(() => setMailTick((n) => n + 1), 800);
   if (threads && pending) for (const t of threads) pending.add(t);
   else pending = null;
   if (changeTimer !== undefined) {

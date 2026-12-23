@@ -4,9 +4,11 @@
 // asks for, and nothing is sent without the person.
 
 import { createSignal, For, onMount, Show } from "solid-js";
-import { api, type MessageRow, type SenderChoice, type SenderState, type SenderVolume } from "../../api";
+import { api, type MessageRow, type Rule, type SenderChoice, type SenderState, type SenderVolume } from "../../api";
 import { fromLink } from "../../app/composing";
-import { setSettingsOpen } from "../../app/state";
+import { accountOf, folderName } from "../../app/actions";
+import { accounts, folders, setSettingsOpen } from "../../app/state";
+import { ruleSays } from "../../rules";
 import { setSetting, settings } from "../../settings";
 import { unsubscribeTarget } from "../../unsubscribe";
 import { Avatar } from "../ConversationView";
@@ -175,6 +177,7 @@ export function SendersSettings() {
           </Show>
         </Show>
       </Group>
+      <Rules />
       <Choices />
       <Muted />
       <PeopleGroups />
@@ -196,6 +199,48 @@ const GROUPS: [SenderState, string, string][] = [
   ["important", "Kept in Important", "even when it looks like a list"],
 ];
 const BACK: Record<SenderState, string> = { blocked: "Unblock", other: "To Important", important: "Forget" };
+
+/** Rules made with "From now on", in the order they are tried. */
+function Rules() {
+  const [rules, setRules] = createSignal<Rule[]>([]);
+  const read = () => void api.rules().then(setRules, () => setRules([]));
+  onMount(read);
+  const remove = async (r: Rule) => {
+    await api.removeRule(r.id);
+    read();
+  };
+  const folderOf = (r: Rule) => {
+    const p = r.place;
+    return typeof p === "string" ? null : folders().find((f) => f.accountId === r.accountId && f.name === p.folder);
+  };
+  const who = (r: Rule) => (r.from.startsWith("@") ? `Everyone at ${r.from.slice(1)}` : r.from || "Anyone");
+  return (
+    <Group title="Rules" note="the first that fits a mail sorts it as it comes in">
+      <For each={rules()} fallback={<p class="group-empty">No rules yet. On a mail, … → Sender → From now on, for mail like this.</p>}>
+        {(r) => (
+          <div class="list-row">
+            <span class="badge-mark quiet">
+              <Icon name="repeat" size={15} />
+            </span>
+            <span class="who">
+              <strong>{who(r)}</strong>
+              <span class="sub">
+                {ruleSays(r, typeof r.place === "string" ? "" : folderOf(r) ? folderName(folderOf(r)!) : r.place.folder)}
+                {accounts().length > 1 ? `, in ${accountOf(r.accountId)}` : ""}
+              </span>
+              <Show when={typeof r.place !== "string" && !folderOf(r)}>
+                <span class="said">That folder is gone, so this mail stays in the inbox.</span>
+              </Show>
+            </span>
+            <button type="button" onClick={() => void remove(r)}>
+              Remove
+            </button>
+          </div>
+        )}
+      </For>
+    </Group>
+  );
+}
 
 /** Muted conversations (`m`): replies to them skip the inbox. Unmute lets the next reply in again. */
 function Muted() {

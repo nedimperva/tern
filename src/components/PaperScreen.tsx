@@ -4,11 +4,12 @@
 // papers that come every month; the rows group by month or by sender. Read on this computer from the mail's own
 // words; Export CSV gives what is shown to a spreadsheet or an accountant.
 
+import { sidebarKey } from "../app/panes";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { api, type MessageRow } from "../api";
 import { open } from "../app/conversation";
 import { asRow } from "../app/rows";
-import { docked, setPaperOpen, toggleSidebar } from "../app/state";
+import { docked, setPaperOpen } from "../app/state";
 import { showToast } from "../app/toast";
 import { type DateRange, rangeLabel, span } from "../dateRange";
 import { moneyText, type Paper, type PaperKind, readPaper, repeating, sums, sumsText, toCsv } from "../paper";
@@ -290,7 +291,7 @@ export function PaperScreen() {
     <section class="tool-screen paper-screen" aria-label="Paper trail">
       <header class="screen-head" data-tauri-drag-region="deep">
         <Show when={!docked()}>
-          <button type="button" class="icon-button" onClick={toggleSidebar} title="Show the sidebar (Ctrl+\)" aria-label="Show the sidebar">
+          <button type="button" class="icon-button" onClick={sidebarKey} title="Show the sidebar (Ctrl+\)" aria-label="Show the sidebar">
             <Icon name="panel-left" size={17} />
           </button>
         </Show>

@@ -1,7 +1,7 @@
 // What the keys do to conversations: done, trash, star, read, snooze, the shelf, splits, labels and mute. Each
 // shows at once, then goes to the engine, and can be undone.
 
-import { batch } from "solid-js";
+import { batch, createSignal } from "solid-js";
 import { api, moves, type Action, type Applied, type Folder, type MessageRow, type ThreadRow } from "../api";
 import { leave, pop, type Way } from "../motion";
 import { ROLE_NAMES } from "../components/Rail";
@@ -63,8 +63,14 @@ export const inTrash = () => {
 };
 const isTrashRow = (r: ThreadRow) => folders().find((f) => f.id === r.folderId)?.role === "trash";
 
-/** What an action applies to: the selection if there is one, else the open conversation or the focused row. */
+/** The rows a right-click's menu is about, while it is open (rowMenu.ts). */
+export const [aimed, setAimed] = createSignal<ThreadRow[] | null>(null);
+
+/** What an action applies to: what was right-clicked, the selection if there is one, else the open conversation or
+ * the focused row. */
 export function targets(): ThreadRow[] {
+  const pointed = aimed();
+  if (pointed) return pointed;
   const chosen = selection();
   if (chosen.size) return rows().filter((r) => chosen.has(rowKey(r)));
   const one = openRow() ?? current();
@@ -117,6 +123,20 @@ export async function snoozeUntil(due: number) {
     await api.unsnooze(ids);
     void load();
   });
+}
+
+/** Brings one mail back at `due`: snoozed like any other, from wherever it is now. Snoozed mail waits in the inbox, so
+ * an archived one goes there first (its undo puts both back). */
+export async function remindAt(m: MessageRow, due: number, says = "Comes back") {
+  try {
+    const away = !["inbox"].includes(folders().find((f) => f.id === m.folderId)?.role ?? "");
+    const token = away ? (await api.applyConversations([m.id], "inbox", { folder: m.folderId })).token : [];
+    await api.snooze([m.id], due);
+    showToast(`${says} ${until(due)}`, token, () => void api.unsnooze([m.id]).then(() => load()), token.length ? undefined : async () => (await api.unsnooze([m.id]), void load()));
+    void load();
+  } catch (e) {
+    showToast(String(e), []);
+  }
 }
 
 export const onShelf = () => role() === "later";
@@ -317,6 +337,8 @@ export async function mute() {
 /** Who "the sender" is: in an open conversation, the newest one who wrote in it and isn't you (the companion's
  * person); in the list, the focused conversation's newest sender. */
 export function senderHere(): MessageRow | undefined {
+  const pointed = aimed();
+  if (pointed) return pointed[0];
   if (openRow()) return [...messages].reverse().find((m) => !isMine(m.fromAddr));
   return targets()[0];
 }

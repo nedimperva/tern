@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ThreadRow } from "../api";
-import { asRow, keepRows, keyOf, people, rowKey, sameRow, withGroups } from "../app/rows";
+import { asRow, keepRows, keyOf, people, rowKey, sameRow, withBest, withGroups } from "../app/rows";
 
 const row = (over: Partial<ThreadRow> = {}): ThreadRow =>
   ({
@@ -74,6 +74,20 @@ describe("asRow", () => {
     const kept = keepRows([a, b], [{ ...a }, { ...b }]);
     expect(kept[0]).toBe(a);
     expect(kept[1]).toBe(b);
+  });
+});
+
+describe("withBest", () => {
+  const found = Array.from({ length: 10 }, (_, i) => row({ id: 100 - i, threadId: `t${i}` }));
+  it("puts the best matches first, each result once", () => {
+    const got = withBest([found[6], row({ id: 5, threadId: "old" })], found);
+    expect(got.map((r) => r.id).slice(0, 4)).toEqual([94, 5, 100, 99]);
+    expect(got).toHaveLength(11);
+    expect(got.filter((r) => r.best).map((r) => r.id)).toEqual([94, 5]);
+  });
+  it("leaves a short list, or one that starts with them, as it is", () => {
+    expect(withBest([found[6]], found.slice(3))).toHaveLength(7);
+    expect(withBest([found[1], found[0]], found)).toBe(found);
   });
 });
 

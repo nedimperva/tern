@@ -146,6 +146,19 @@ fn build_as(config: &AccountConfig, draft: &Draft, extra: &[FileBytes], for_draf
         std::fs::read(&file.path).with_context(|| format!("Could not read the attachment {}", file.name))
     };
     let text = match html {
+        // The organiser's calendar looks for the answer beside the words, as another form of the message (RFC 6047).
+        // Pictures in a signature stay files here: calendars read a flat message best.
+        _ if draft.calendar.is_some() => {
+            let mut forms = MultiPart::alternative().singlepart(SinglePart::plain(body.to_string()));
+            if let Some(html) = html {
+                forms = forms.singlepart(SinglePart::html(html.to_string()));
+            }
+            forms.singlepart(
+                SinglePart::builder()
+                    .header(ContentType::parse("text/calendar; method=REPLY; charset=UTF-8")?)
+                    .body(draft.calendar.clone().unwrap_or_default()),
+            )
+        }
         Some(html) if inline.is_empty() => {
             MultiPart::alternative_plain_html(body.to_string(), html.to_string())
         }
@@ -160,15 +173,16 @@ fn build_as(config: &AccountConfig, draft: &Draft, extra: &[FileBytes], for_draf
         }
         None => MultiPart::mixed().singlepart(SinglePart::plain(body.to_string())),
     };
+    let rich = html.is_some() || draft.calendar.is_some();
     if files.is_empty() && extra.is_empty() {
-        return Ok(match html {
-            Some(_) => builder.multipart(text)?,
-            None => builder.header(ContentType::TEXT_PLAIN).body(body.to_string())?,
+        return Ok(match rich {
+            true => builder.multipart(text)?,
+            false => builder.header(ContentType::TEXT_PLAIN).body(body.to_string())?,
         });
     }
-    let mut parts = match html {
-        Some(_) => MultiPart::mixed().multipart(text),
-        None => MultiPart::mixed().singlepart(SinglePart::plain(body.to_string())),
+    let mut parts = match rich {
+        true => MultiPart::mixed().multipart(text),
+        false => MultiPart::mixed().singlepart(SinglePart::plain(body.to_string())),
     };
     for file in files {
         parts =
@@ -396,6 +410,7 @@ mod tests {
             html_signature: None,
             out_body: None,
             out_html: None,
+            calendar: None,
         };
         let raw = String::from_utf8(build(&config, &draft, &[]).unwrap().formatted()).unwrap();
         let line = raw.lines().find(|l| l.starts_with("Message-ID: <")).expect("a Message-ID");
@@ -405,6 +420,18 @@ mod tests {
         let fixed = Draft { message_id: Some("<kept@example.com>".into()), ..draft };
         let raw = String::from_utf8(build(&config, &fixed, &[]).unwrap().formatted()).unwrap();
         assert!(raw.contains("Message-ID: <kept@example.com>"), "a queued send keeps its id");
+
+        // An answer to an invitation: the words and the calendar's answer as forms of one message, read back whole.
+        let answer =
+            "BEGIN:VCALENDAR\r\nMETHOD:REPLY\r\nBEGIN:VEVENT\r\nUID:1\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let yes = Draft { calendar: Some(answer.into()), ..fixed };
+        let raw = build(&config, &yes, &[]).unwrap().formatted();
+        let head = String::from_utf8_lossy(&raw).into_owned();
+        assert!(head.contains("multipart/alternative"), "{head}");
+        assert!(head.to_lowercase().contains("text/calendar; method=reply"), "{head}");
+        let read = crate::mime::parse(1, &raw, true, false).unwrap();
+        assert_eq!(read.body_text.as_deref().map(str::trim), Some("y"));
+        assert!(read.invite.unwrap().contains("METHOD:REPLY"));
     }
 
     #[test]
@@ -520,6 +547,7 @@ Ada"
             html_signature: None,
             out_body: None,
             out_html: None,
+            calendar: None,
         };
         let message = build(&config, &draft, &[]).unwrap();
         let raw = String::from_utf8(message.formatted()).unwrap();
@@ -562,6 +590,7 @@ Ada"
             html_signature: None,
             out_body: None,
             out_html: None,
+            calendar: None,
         };
         let raw = String::from_utf8(draft_bytes(&config, &draft).unwrap()).unwrap();
         assert!(raw.contains("Cc: b@example.com"), "{raw}");
@@ -613,6 +642,7 @@ Ada"
             html_signature: None,
             out_body: None,
             out_html: None,
+            calendar: None,
         };
         let extra = vec![("notes.txt".to_string(), "text/plain".to_string(), b"forwarded along".to_vec())];
         let raw = build(&config, &draft, &extra).unwrap().formatted();
@@ -658,6 +688,7 @@ Ada"
             html_signature: None,
             out_body: None,
             out_html: None,
+            calendar: None,
         };
         let raw = build(&config, &draft, &[]).unwrap().formatted();
         let text = String::from_utf8_lossy(&raw);
@@ -717,6 +748,7 @@ Ada"
             html_signature: None,
             out_body: None,
             out_html: None,
+            calendar: None,
         };
         let raw = build(&config, &draft, &[]).unwrap().formatted();
         let text = String::from_utf8_lossy(&raw);
@@ -796,6 +828,7 @@ Ada"
             html_signature: None,
             out_body: None,
             out_html: None,
+            calendar: None,
         };
         let e = send(&config, &Credential::Password("pw".into()), &draft, &[]).await.unwrap_err();
         assert!(!is_permanent(&e) && !maybe_sent(&e), "{e:#}");

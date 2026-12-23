@@ -2,7 +2,8 @@
 // needs the person.
 
 import { api } from "../api";
-import { closeScreen, deck, refreshStart, setDeck, start } from "../day";
+import { closeScreen, deck, olderRows, refreshStart, setDeck, setOlderRows, start } from "../day";
+import { settings } from "../settings";
 import { act } from "./actions";
 import { load } from "./list";
 import { keyOf } from "./rows";
@@ -20,6 +21,7 @@ export const deckRows = () => {
   const s = start();
   if (!s) return [];
   const which = deck();
+  if (which === "older") return olderRows();
   const all = which === "need" ? s.needYou : which === "back" ? s.back : which === "waiting" ? s.waiting : [...s.needYou, ...s.back, ...s.waiting];
   const seen = new Set<string>();
   return all.filter((r) => !seen.has(keyOf(r)) && !!seen.add(keyOf(r)));
@@ -29,6 +31,13 @@ export const runDeck = (which: "need" | "back" | "waiting" | "all") => {
   closeScreen();
   setDeck(which);
 };
+
+/** Goes through the older conversations, newest first. */
+export async function runOlder() {
+  setOlderRows(await api.olderNeed(settings.olderLetGo));
+  closeScreen();
+  setDeck("older");
+}
 
 export const closeDeck = () => {
   setDeck(null);

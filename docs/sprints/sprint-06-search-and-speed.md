@@ -134,3 +134,7 @@ Trigram index, warm-cache startup (keep if it is under a day).
 | archive 50 + undo | 2.2 | < 20 |
 | split unread counts | 8.9 | — |
 | download progress | 5.8 | — (read at most once a second) |
+
+- 2026-12-23 (branch `sprint/05-next-ideas`): "Best matches" over the newest (`store/searching.rs`, `search_best`, asked
+  for after the results show so typing never waits for it), chips for the person, label and files the words name, and
+  `filename:`. Find in a conversation is the UI's alone (`src/find.ts`, CSS Custom Highlight API).

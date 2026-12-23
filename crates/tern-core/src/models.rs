@@ -180,6 +180,8 @@ pub struct ThreadMessage {
     pub list_unsubscribe: Option<String>,
     /// List-Unsubscribe-Post offered one-click unsubscribe, and List-Unsubscribe has an https link for it.
     pub one_click: bool,
+    /// The calendar part of an invitation (iCalendar text), for the window to read and answer.
+    pub invite: Option<String>,
 }
 
 /// The start of the day (what Tern shows on the first open of a day, and the line above the inbox): counts since
@@ -191,8 +193,10 @@ pub struct DayStart {
     pub since: i64,
     /// Inbox conversations with mail since then.
     pub new_since: i64,
-    /// Important conversations whose newest message is someone else's, waiting longest first.
+    /// Important conversations whose newest message is someone else's, from the last two weeks, newest first.
     pub need_you: Vec<ThreadRow>,
+    /// The ones older than that, as one number: they fold into a block of their own.
+    pub older: Older,
     /// Snoozed conversations that came back since then.
     pub back: Vec<ThreadRow>,
     /// Follow-ups that came due with no answer yet.
@@ -201,6 +205,15 @@ pub struct DayStart {
     pub rest: i64,
     /// What there is to read when there's time: the Read later shelf, then lists that wrote since then.
     pub to_read: Vec<ToRead>,
+}
+
+/// Conversations that wait from before the last two weeks: how many, and the dates of the oldest and the newest.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Older {
+    pub count: i64,
+    pub from: i64,
+    pub to: i64,
 }
 
 /// Who sent a message, and where their mail goes (the companion's choice).
@@ -218,6 +231,48 @@ pub struct Sender {
     pub domain_choice: Option<String>,
     /// Their mail waits in New people: the screener is on and nothing was chosen about them yet.
     pub waiting: bool,
+}
+
+/// Where a rule puts the mail it fits.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RulePlace {
+    #[default]
+    Inbox,
+    Archive,
+    /// A folder or Gmail label by its server name, which outlives a resync that gives it a new row.
+    Folder(String),
+}
+
+/// "From now on": mail that fits every part given goes to `place`, read or starred if asked. An empty part fits any.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Rule {
+    pub id: i64,
+    pub account_id: i64,
+    /// An address, or `@domain` for everyone there.
+    pub from: String,
+    /// Words that all stand in the subject.
+    pub subject: String,
+    /// One of the person's own addresses the mail was sent to.
+    pub to: String,
+    pub attachment: bool,
+    pub place: RulePlace,
+    pub read: bool,
+    pub star: bool,
+    pub created: i64,
+}
+
+/// What a rule would have caught before it was made.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleCatch {
+    pub count: usize,
+    /// The oldest one's date.
+    pub since: Option<i64>,
+    pub newest: Vec<MessageRow>,
+    /// Those still in the inbox, for "move these too".
+    pub inbox: Vec<i64>,
 }
 
 /// A choice the person made about a sender, for Settings → Senders.
@@ -259,6 +314,42 @@ pub struct ToRead {
     pub thread: ThreadRow,
     /// Minutes at about 230 words a minute; None while only the headers are here.
     pub minutes: Option<i64>,
+}
+
+/// A conversation where the person wrote last (the Waiting screen).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitingMail {
+    #[serde(flatten)]
+    pub thread: ThreadRow,
+    /// The words of that last mail: what it asked is found in them.
+    pub text: String,
+    /// Who it went to, without the person's own addresses.
+    pub to: Vec<Contact>,
+    /// When it comes back if nobody answers; past once it has.
+    pub remind: Option<i64>,
+}
+
+/// A recent mail that may name a day still to come (the Coming up screen).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AheadMail {
+    #[serde(flatten)]
+    pub message: MessageRow,
+    pub text: String,
+    pub mine: bool,
+    /// The calendar part of an invitation.
+    pub invite: Option<String>,
+}
+
+/// What the person said to an invitation: yes, maybe or no.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InviteAnswer {
+    pub account_id: i64,
+    /// The event's own id (UID), the same in every update of it.
+    pub uid: String,
+    pub answer: String,
 }
 
 /// A passage the person marked while reading, with an optional note. Only on this computer.
@@ -330,6 +421,8 @@ pub struct NewMessage {
     pub followup_to: String,
     /// The message's parts from BODYSTRUCTURE, when the server sent it with the headers.
     pub parts: Option<Vec<Part>>,
+    /// The first calendar part, as text, when the message is an invitation or an answer to one.
+    pub invite: Option<String>,
 }
 
 /// One leaf part of a message, from BODYSTRUCTURE: enough to fetch just that part, or to list it as an attachment
@@ -440,6 +533,10 @@ pub struct Draft {
     pub out_body: Option<String>,
     #[serde(default)]
     pub out_html: Option<String>,
+    /// An answer to an invitation (iCalendar, METHOD:REPLY), sent as another form of the same message so the
+    /// organiser's calendar takes it in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calendar: Option<String>,
 }
 
 impl Draft {
@@ -758,6 +855,34 @@ pub struct OutboxProblem {
     pub gave_up_at: i64,
     /// A send that broke off after the message was handed to the server: it may well have gone out.
     pub maybe_sent: bool,
+}
+
+/// What leads a search's results: the mails that match best, and who, which files and which label its matches share.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchBest {
+    pub rows: Vec<MessageRow>,
+    pub person: Option<SearchPerson>,
+    pub label: Option<SearchLabel>,
+    /// Mails with a file whose name holds the words.
+    pub files: i64,
+    /// Only the newest matches were counted: the person's and the label's counts are at least that.
+    pub more: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchPerson {
+    pub name: String,
+    pub email: String,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchLabel {
+    pub name: String,
+    pub count: i64,
 }
 
 /// What a search found.

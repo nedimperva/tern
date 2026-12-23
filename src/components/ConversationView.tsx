@@ -5,6 +5,7 @@ import { quietMenu } from "../browserKeys";
 import { labelColour } from "../colours";
 import { catchUp } from "../catchup";
 import { filesOf, kind } from "../files";
+import { finding, setFinding } from "../find";
 import { docOf, windowOf } from "../frames";
 import { unsubscribeTarget } from "../unsubscribe";
 import { foldAt, HTML_FOLD_SELECTOR, markQuotes, quoteLabel, quoteOf, signatureLine, withoutGreeting } from "../fold";
@@ -25,6 +26,7 @@ import {
   withoutTrackers,
 } from "../mailview";
 import { factsOf } from "../facts";
+import { newWords } from "../words";
 import { drawMarks, FRAME_MARK_STYLE, setJumper, showRange } from "../marks";
 import { aiOn, isDark, setSetting, settings } from "../settings";
 import { ownLanguage, Translation } from "./Translation";
@@ -36,6 +38,8 @@ import { ActionMenu } from "./ActionMenu";
 import { AiReplies } from "./AiReplies";
 import { Brief } from "./AiSummary";
 import { taskRows } from "../app/tasks";
+import { FindBar } from "./FindBar";
+import { hasInvite, InviteCard } from "./InviteCard";
 import { Icon } from "./Icon";
 import { Original } from "./Original";
 import { PersonCard, type PersonActions } from "./PersonCard";
@@ -162,12 +166,14 @@ function HtmlBody(props: {
   const [theme, setTheme] = createSignal(frameTheme(isDark()));
   createEffect(on(isDark, (dark) => setTheme(frameTheme(dark)), { defer: true }));
   const darkened = () => designed() && !reading() && isDark() && settings.darkMail === "darken";
+  // Designed mail left at its own size while the rest of Tern is larger or smaller.
+  const base = () => (designed() && !reading() && !settings.designedFollows ? 100 / settings.textSize : 1);
   const srcdoc = createMemo(() =>
     reading()
-      ? readingFrame(readingView(html(), props.title), remote(), theme())
+      ? readingFrame(readingView(html(), props.title), remote(), theme(), settings.lineLength)
       : designed()
-        ? designedFrame(html(), remote()) + (darkened() ? "<!-- dark -->" : "")
-        : textFrame(html(), remote(), theme(), props.large ? 16 : 15),
+        ? designedFrame(html(), remote()) + (darkened() ? "<!-- dark -->" : "") + (base() === 1 ? "" : `<!-- ${base()} -->`)
+        : textFrame(html(), remote(), theme(), props.large ? 16 : 15, settings.lineLength),
   );
   // Two iframe slots: `active` shows the current mail while the other slot parses, darkens and sizes the next one
   // off-screen, then they swap atomically — eliminating the white/blank blink when switching mail in split view.
@@ -440,6 +446,7 @@ function HtmlBody(props: {
         own: slotStyle()[slot].own,
         framed: slotStyle()[slot].framed,
       }}
+      data-base={base()}
       sandbox="allow-same-origin"
       onLoad={(e) => onLoad(slot, e)}
       title="Message"
@@ -494,6 +501,7 @@ function HtmlBody(props: {
             if (el && doc) {
               doc.documentElement.classList.toggle("tern-fold", !unfolded());
               fitFrame(el, doc);
+              window.dispatchEvent(new Event(FRAME_LOADED));
             }
           }}
         />
@@ -575,7 +583,10 @@ function PlainBody(props: { text: string }) {
           signature={signatureLine(props.text.slice(at()))}
           quote={quoteOf(props.text.slice(at()))}
           open={unfolded()}
-          onClick={() => setUnfolded(!unfolded())}
+          onClick={() => {
+            setUnfolded(!unfolded());
+            window.dispatchEvent(new Event(FRAME_LOADED));
+          }}
         />
       </Show>
     </>
@@ -674,6 +685,17 @@ function Attachments(props: { message: ThreadMessage; onView: (index: number) =>
       </Show>
     </>
   );
+}
+
+/** The words selected in the window or in one of the mails' frames, left selected; empty when none are. */
+export function selectedText(): string {
+  const here = document.getSelection()?.toString().trim();
+  if (here) return here;
+  for (const f of document.querySelectorAll<HTMLIFrameElement>(".card[data-message] iframe")) {
+    const text = windowOf(f)?.getSelection()?.toString().trim();
+    if (text) return text;
+  }
+  return "";
 }
 
 /** Text selected in one of the open messages, for a reply that quotes only that (`r`). The selection is cleared,
@@ -832,6 +854,9 @@ function MessageBody(props: {
 }) {
   return (
     <>
+      <Show when={hasInvite(props.m)}>
+        <InviteCard m={props.m} />
+      </Show>
       <Show when={props.m.bodyLoaded} fallback={<Loading />}>
         <Show when={props.web} fallback={<PlainBody text={props.m.bodyText ?? ""} />}>
           {(web) => (
@@ -1081,7 +1106,9 @@ export function ConversationView(props: {
     setTranslating(null);
     setOriginal(null);
     setGrouping(false);
+    setFinding(false);
   });
+  onCleanup(() => setFinding(false));
 
   // MARK: The column beside the messages (docs/design/ui.md §4.2a–c)
 
@@ -1099,19 +1126,6 @@ export function ConversationView(props: {
     markQuotes(doc);
     doc.querySelectorAll(HTML_FOLD_SELECTOR).forEach((n) => n.remove());
     return doc.body.innerHTML;
-  };
-  /** A message's own words: without the quote it carries or its signature. */
-  const newWords = (m: ThreadMessage): string => {
-    if (m.bodyText?.trim()) {
-      const at = foldAt(m.bodyText);
-      return at < 0 ? m.bodyText : m.bodyText.slice(0, at);
-    }
-    if (!m.bodyHtml) return "";
-    const doc = new DOMParser().parseFromString(m.bodyHtml, "text/html");
-    markQuotes(doc);
-    doc.querySelectorAll(`style, script, ${HTML_FOLD_SELECTOR}`).forEach((n) => n.remove());
-    doc.querySelectorAll("br, p, div, li, tr, h1, h2, h3").forEach((n) => n.append("\n"));
-    return doc.body.textContent ?? "";
   };
   /** A closed line's words: the message's own, without its quote or signature (a reply's "On … wrote:" and its
    * sender's sign-off took the snippet's room before), on one line. The snippet until the body is here. */
@@ -1179,6 +1193,8 @@ export function ConversationView(props: {
   const frameLoaded = () => setLoads((n) => n + 1);
   createEffect(() => {
     const words = props.hits ?? [];
+    // Find draws its own (FindBar); these come back when it closes.
+    if (finding()) return;
     loads();
     reading();
     for (const m of props.messages) props.expanded(m.id);
@@ -1421,16 +1437,29 @@ export function ConversationView(props: {
       {/* The pane's head, as high as the list's and the sidebar's (canvas "Tern toolbar directions", B): back, then
           the subject once its heading has scrolled away, then the tools. It stays at the top while the mail scrolls,
           and its empty part drags the window (Windows). */}
-      <div class="conv-head" classList={{ over: compact() }} data-tauri-drag-region="deep">
+      <div class="conv-head" classList={{ over: compact(), finding: finding() }} data-tauri-drag-region="deep">
         <button class="tool back" title="Back to the list (Esc)" aria-label="Back to the list" onClick={props.onClose}>
           <Icon name="arrow-left" size={16} />
         </button>
-        <span class="conv-head-subject" classList={{ shown: compact() }} aria-hidden={!compact()}>
-          <strong>{subject()}</strong>
-          <Show when={whereAt()}>{(w) => <span class="at">{w()}</span>}</Show>
-        </span>
-        <span class="spacer" />
-        {tools()}
+        <Show
+          when={!finding()}
+          fallback={
+            <FindBar
+              messages={props.messages}
+              words={newWords}
+              drawn={() => [loads(), reading(), props.messages.map((m) => props.expanded(m.id)).join()]}
+              from={props.focused}
+              onOpen={props.onToggle}
+            />
+          }
+        >
+          <span class="conv-head-subject" classList={{ shown: compact() }} aria-hidden={!compact()}>
+            <strong>{subject()}</strong>
+            <Show when={whereAt()}>{(w) => <span class="at">{w()}</span>}</Show>
+          </span>
+          <span class="spacer" />
+          {tools()}
+        </Show>
       </div>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: offers the mark bar after a selection made with the mouse */}
       <div

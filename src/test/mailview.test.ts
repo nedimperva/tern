@@ -72,4 +72,22 @@ describe("fitFrame", () => {
     fitFrame(frame, doc);
     expect(zoomWrites).toBe(0);
   });
+
+  it("starts from the frame's own zoom while the text around it is larger, and still shrinks what doesn't fit", () => {
+    const fitted = (wide: number) => {
+      const doc = document.implementation.createHTMLDocument("mail");
+      doc.body.innerHTML = "<p>Newsletter</p>";
+      Object.defineProperty(doc.documentElement, "clientWidth", { value: 600, configurable: true });
+      Object.defineProperty(doc.documentElement, "scrollWidth", { value: wide, configurable: true });
+      Object.defineProperty(doc.body, "scrollWidth", { value: wide, configurable: true });
+      Object.defineProperty(doc.body, "scrollHeight", { value: 1000, configurable: true });
+      doc.body.getBoundingClientRect = () => ({ height: 100 }) as DOMRect;
+      const frame = document.createElement("iframe");
+      frame.dataset.base = "0.8";
+      fitFrame(frame, doc);
+      return Number(doc.body.style.zoom);
+    };
+    expect(fitted(600)).toBeCloseTo(0.8, 4);
+    expect(fitted(1200)).toBeCloseTo(0.5, 4);
+  });
 });

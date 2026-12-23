@@ -51,7 +51,34 @@ pub fn parse(uid: u32, raw: &[u8], seen: bool, flagged: bool) -> Option<NewMessa
         reply_to: addrs(msg.reply_to()),
         followup_to: raw_header(&msg, "Mail-Followup-To").map(|v| raw_addresses(&v)).unwrap_or_default(),
         parts: Some(attachments(&msg)),
+        invite: invite(&msg),
     })
+}
+
+/// An event with a long list of guests is tens of kilobytes; past this it is not an invitation but an export.
+const INVITE_LIMIT: usize = 200_000;
+
+/// The message's calendar part, as text: beside the body (how invitations are sent) or as an attached .ics file.
+fn invite(msg: &mail_parser::Message) -> Option<String> {
+    msg.root().parts().find_map(|part| {
+        let calendar = part.content_type().is_some_and(|t| {
+            t.ctype().eq_ignore_ascii_case("text")
+                && t.subtype().is_some_and(|s| s.eq_ignore_ascii_case("calendar"))
+        });
+        let file = part.attachment_name().is_some_and(|n| n.to_ascii_lowercase().ends_with(".ics"));
+        if !calendar && !file {
+            return None;
+        }
+        let bytes = part.decoded();
+        // iCalendar is UTF-8 (RFC 5545).
+        let text = String::from_utf8_lossy(bytes.get(..bytes.len().min(INVITE_LIMIT))?).into_owned();
+        (bytes.len() <= INVITE_LIMIT && text.contains("BEGIN:VEVENT")).then_some(text)
+    })
+}
+
+/// The calendar part of a raw message, for mail synced before Tern kept it.
+pub fn invite_of(raw: &[u8]) -> Option<String> {
+    invite(&MessageParser::default().parse(raw)?)
 }
 
 /// The attached files of a raw message: (name, type, contents). For forwarding and opening them.

@@ -53,6 +53,31 @@ describe("settings backup", () => {
     expect(settingsFrom(all, here).todoist).toEqual({ project: "42", label: "inbox" });
   });
 
+  it("holds nothing of an account that was left out, down to its address", () => {
+    const settings = {
+      ...DEFAULTS,
+      accountColours: { "ada@example.com": "#111111", "ada@work.example": "#222222" },
+      notifyAccounts: { "ada@work.example": "off" as const },
+      ai: { ...DEFAULTS.ai, accounts: [1, 2] },
+      comingHidden: ["2:uid"],
+    };
+    const data = {
+      senders: [{ account: "ada@example.com", addr: "@shop.example", state: "other" }, { account: "ada@work.example", addr: "x@y.example", state: "blocked" }],
+      notes: [{ email: "bo@example.com", body: "Calls" }],
+      styles: [{ account: "ada@work.example", note: "Short.", samples: 3 }],
+    };
+    const everywhere = { ...snippet, id: 5, shortcut: "hi", accountId: null };
+    const b = makeBackup({ settings, accounts: here, snippets: [snippet, everywhere], signatures: [signature, { ...signature, id: 8, accountId: 2 }], data, leftOut: ["Ada@Work.example"] });
+    expect(b.aiAccounts).toEqual(["ada@example.com"]);
+    expect(b.snippets.map((s) => s.shortcut)).toEqual(["hi"]);
+    expect(b.signatures).toHaveLength(1);
+    expect(b.senders).toHaveLength(1);
+    expect(b.styles).toEqual([]);
+    expect(b.notes).toHaveLength(1);
+    expect(b.settings.comingHidden).toBeUndefined();
+    expect(JSON.stringify(b).toLowerCase()).not.toContain("work.example");
+  });
+
   it("reads a file from before the picker as settings with what it had", () => {
     const old = { tern: "settings", version: 1, exported: "", settings: { theme: "dark", todoist: { project: "7" } }, aiAccounts: [], snippets: [], signatures: [{ account: "ada@example.com" }] };
     const b = readBackup(JSON.stringify(old));

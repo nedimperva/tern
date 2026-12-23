@@ -136,3 +136,10 @@ Team split, "teaches the rule" from Move, RFC 8058 POST (keep mailto/URL).
   Tried in `npm run dev` on the fake (offsite mail and the Field Notes newsletter) at 820–1913 px; a ResizeObserver
   loop (the conversation's width followed its content beside the column) was found in the Tauri window's log and
   fixed. Not yet tried against real mail in the Tauri window.
+- 2026-12-23 (branch `sprint/05-next-ideas`, owner: "do all but 6" of the canvas "Tern next ideas"). Eleven ideas; the
+  triage ones: Waiting (`src/waiting.ts`, `store/ahead.rs`), Coming up (`src/coming.ts`), snooze times from the mail,
+  a morning screen that counts only two weeks, a right-click menu and dragging rows, and rules made from one mail
+  (`store/rules.rs`, schema v39). Not built: 6, Clean up. This is not the rules engine planned above: a rule is
+  a sender or domain, words in the subject, one of your addresses and "has a file", all of which must fit; the first that
+  fits wins, it runs once per mail as it arrives, and it never deletes or forwards. Custom splits still wait. Rules, the invitation answer
+  and dragging were tried in `npm run dev` on the fake and in engine tests, not yet against a real server.

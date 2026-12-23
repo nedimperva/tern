@@ -87,25 +87,38 @@ function minutesOf(m: RegExpMatchArray): number {
 }
 
 /** The first day the mail names, from the day it was sent on, with the times said near it. */
-export function findWhen(text: string, sentSeconds: number): When | null {
+export const findWhen = (text: string, sentSeconds: number): When | null => findWhenSaid(text, sentSeconds)?.when ?? null;
+
+/** That day, and where the mail's words say it: `said` is "Friday 1 January, 10:00 to 16:00", from `index` on. */
+export function findWhenSaid(text: string, sentSeconds: number): { when: When; said: string; index: number } | null {
   const sent = new Date(sentSeconds * 1000);
   const day = findDay(text, sent) ?? findWeekday(text, sent);
   if (!day) return null;
+  // The weekday before a date is said with it.
+  const before = /(?<![\p{L}\p{N}])\p{L}{3,12},?\s+$/u.exec(text.slice(Math.max(0, day.index - 14), day.index))?.[0] ?? "";
+  const start = WEEKDAYS.some(([re]) => re.test(before.toLowerCase())) ? day.index - before.length : day.index;
+  const said = (when: When, end: number) => {
+    // Only while the times follow on the same line; else the day alone.
+    const words = text.slice(start, Math.max(end, day.end));
+    return { when, said: words.length > 70 || words.includes("\n") ? text.slice(start, day.end) : words, index: start };
+  };
   // Times in the same stretch of text: up to 60 characters either side of the day.
-  const near = text.slice(Math.max(0, day.index - 60), day.end + 60);
+  const from = Math.max(0, day.index - 60);
+  const near = text.slice(from, day.end + 60);
   const times = [...near.matchAll(TIME)];
   const at = new Date(day.date);
-  if (!times.length) return { at: at.getTime() / 1000, end: null, allDay: true };
+  if (!times.length) return said({ at: at.getTime() / 1000, end: null, allDay: true }, day.end);
   const first = times[0];
   at.setMinutes(minutesOf(first));
   let end: number | null = null;
+  let last = from + first.index! + first[0].length;
   const second = times[1];
   if (second && RANGE.test(near.slice(first.index! + first[0].length, second.index!))) {
     const e = new Date(day.date);
     e.setMinutes(minutesOf(second));
-    if (e > at) end = e.getTime() / 1000;
+    if (e > at) (end = e.getTime() / 1000), (last = from + second.index! + second[0].length);
   }
-  return { at: at.getTime() / 1000, end, allDay: false };
+  return said({ at: at.getTime() / 1000, end, allDay: false }, last);
 }
 
 const STREET =
@@ -132,7 +145,7 @@ export function findAsks(text: string): string[] {
 }
 
 const CODE_WORDS =
-  /\b(code|kod|pin|booking|reservation|rezervacij\w*|reference|ref\.?|order|narudžb\w*|tracking|confirmation|potvrd\w*|invoice|račun\w*|ticket)\b(?:\s+(?:number|no\.?|nr\.?|id|code|broj|kod|is|je|:))*\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{3,24})\b/giu;
+  /\b(code|kod|pin|booking|reservation|rezervacij\w*|reference|ref\.?|order|narudžb\w*|tracking|confirmation|potvrd\w*|invoice|račun\w*|ticket)\b(?:\s+(?:number|no\.?|nr\.?|id|code|broj|kod|reference|ref\.?|is|je|:))*\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{3,24})\b/giu;
 const LABELS: [RegExp, string][] = [
   [/^(booking|reservation|rezerv)/i, "Booking"], [/^(order|narudž)/i, "Order"], [/^tracking/i, "Tracking"],
   [/^(confirmation|potvrd)/i, "Confirmation"], [/^(invoice|račun)/i, "Invoice"], [/^ticket/i, "Ticket"],

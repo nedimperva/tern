@@ -751,11 +751,13 @@ async fn sync_folder<S: Stream>(
                 Some(m)
             })
             .collect();
-        store.insert_messages(account_id, folder_id, &batch)?;
+        let new = store.insert_messages(account_id, folder_id, &batch)?;
         // New replies in muted conversations go straight to the archive.
         store.archive_muted(folder_id)?;
         // So does mail from blocked senders, read.
         store.archive_blocked(folder_id)?;
+        // Then the person's own rules, on what is still in the inbox.
+        store.run_rules(account_id, folder_id, &new)?;
         on_change();
     }
     // Phase B: a snippet for headers-only rows from the start of their text part, so the list reads well before
@@ -2070,6 +2072,7 @@ mod tests {
                 html_signature: None,
                 out_body: None,
                 out_html: None,
+                calendar: None,
             }
         }
 
@@ -2626,6 +2629,7 @@ mod tests {
             html_signature: None,
             out_body: None,
             out_html: None,
+            calendar: None,
         };
         let work = store.queue_send(account.id, draft, 0).unwrap();
         let message_id = match store.outbox_op(work).unwrap() {
@@ -2676,6 +2680,7 @@ mod tests {
             html_signature: None,
             out_body: None,
             out_html: None,
+            calendar: None,
         };
         let copies = |message_id: String| {
             let (config, password) = (config.clone(), password.clone());
@@ -2764,6 +2769,7 @@ mod tests {
             html_signature: None,
             out_body: None,
             out_html: None,
+            calendar: None,
         };
         store
             .queue_send(
@@ -2964,6 +2970,7 @@ mod tests {
             html_signature: None,
             out_body: None,
             out_html: None,
+            calendar: None,
         };
         crate::smtp::send(&config, &password.credential().await.unwrap(), &draft, &[]).await.unwrap();
         let mut row = None;

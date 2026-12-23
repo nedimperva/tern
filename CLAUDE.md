@@ -46,6 +46,12 @@ decisions that aren't visible from the code.
   Quieter screens (2026-12-22, branch `sprint/08-quieter-screens`, canvas "Tern quieter screens"): every screen but New
   mail (owner: it stays as it was) follows the Quiet rules in ui.md §1. The `…` menu's lines are in `src/app/menu.ts`,
   list dates in `src/listDays.ts`; the setting `companionCounts` replaced `companionFolded`.
+  2.8.0, next ideas (2026-12-23, branch `sprint/05-next-ideas`, canvas "Tern next ideas", all but 6): find in a conversation
+  (`src/find.ts`), best matches in search (`store/searching.rs`), the Waiting and Coming up screens (`g w`, `g c`; read
+  from mail in `src/waiting.ts` and `src/coming.ts`, their sources from `store/ahead.rs`), rules made from a mail
+  (`store/rules.rs`, schema v39), answering invitations (`src/invite.ts`, schema v40), columns that drag (`src/panes.ts`),
+  a row menu and dragging rows (`src/app/rowMenu.ts`, `drag.ts`), text size. `src/browserKeys.ts` lists the web view's
+  own keys Tern blocks in released builds: a key bound there never reaches Tern, and a dev build does not show it.
   Send as (2026-10-31, schema v30): an account's aliases (`account_aliases`, `AccountConfig::aliases`) go out
   through its own SMTP sign-in; `Draft::from` picks one, replies start from the alias the mail went to. SQL that
   asks "did the person send this?" uses `MINE_M`, never `a.email` alone.
@@ -98,8 +104,9 @@ policy review. No implementation or real-provider acceptance was completed by th
 - **Outbox with undo.** Every change is applied locally, then queued in `outbox` with `not_before = now + 5s` and
   the data needed to revert it. `Store::undo(token)` reverts and deletes the queued rows. The sync worker sends due
   rows. Don't add code paths that talk to the server directly from a UI command (except `check_login`, and
-  `sync::download` for the first open of a received attachment, of a message's inline `cid:` images, or for Show
-  original, and `sync::search_server` for Search the server: reads, each on its own connection).
+  `sync::download` for the first open of a received attachment, of a message's inline `cid:` images, for an
+  invitation in mail downloaded before v40 (`read_invite`), or for Show original, and `sync::search_server` for
+  Search the server: reads, each on its own connection).
   Failed work retries with backoff and stops after 5 tries, or at once on a permanent refusal (SMTP 5xx); it then
   waits in `outbox_problems` for retry or discard (discard reverts like undo). It is never dropped on its own, and a
   failure never stops the rest of the pass; only a lost connection does.

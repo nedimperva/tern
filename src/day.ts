@@ -3,7 +3,7 @@
 // (`day_start`), since the person was last here.
 
 import { createRoot, createSignal } from "solid-js";
-import { api, type DayStart } from "./api";
+import { api, type DayStart, type ThreadRow } from "./api";
 import { setSetting, settings } from "./settings";
 
 /** A local day as "2026-10-26": the morning screen shows once each. */
@@ -21,7 +21,7 @@ const [screen, setScreen] = createSignal(false);
 /** The morning screen is up. */
 export { screen };
 /** The run through what needs the person, one at a time, when it is on. */
-export const [deck, setDeck] = createSignal<"need" | "back" | "waiting" | "all" | null>(null);
+export const [deck, setDeck] = createSignal<"need" | "back" | "waiting" | "older" | "all" | null>(null);
 
 // When the person was last here, as this visit started. The line above the inbox counts from it all day.
 let since = 0;
@@ -30,13 +30,50 @@ let since = 0;
 export async function refreshStart() {
   if (!since) since = settings.lastSeen || now() - 12 * 3600;
   try {
-    setStart(await api.dayStart(since));
+    setStart(await api.dayStart(since, settings.olderLetGo));
   } catch {
     // Nothing to show is fine: the line and the screen just stay away.
   }
 }
 
-/** Something waits on the person: worth a line, or a screen. */
+/** The older conversations being looked through, newest first (read when the person asks to see them). */
+export const [olderRows, setOlderRows] = createSignal<ThreadRow[]>([]);
+
+/** Whether the morning offers the older ones: there are some, and "Not now" has run out. */
+export const olderOffered = () => (start()?.older.count ?? 0) > 0 && settings.olderAskAt <= now();
+
+/** "Let them go": the older ones stop waiting. Only the line they are counted from moves; the mail stays where it
+ * is. Returns the undo. */
+export function letOlderGo() {
+  const s = start();
+  if (!s) return () => {};
+  const before = settings.olderLetGo;
+  setSetting("olderLetGo", s.older.to);
+  void refreshStart();
+  return () => {
+    setSetting("olderLetGo", before);
+    void refreshStart();
+  };
+}
+
+/** "Not now": the older ones come back to the morning screen in a week. */
+export const olderLater = () => setSetting("olderAskAt", now() + 7 * 86_400);
+
+/** How many things wait today, in words up to ten: "Three things for today." */
+export function todaysWords(n: number): string {
+  const words = ["Nothing", "One thing", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
+  if (n === 0) return "Nothing waits on you today.";
+  return `${words[n] ?? n}${n > 1 ? " things" : ""} for today.`;
+}
+
+/** From when to when the older ones are: "From March to 8 December". */
+export function olderSpan(from: number, to: number, at = new Date()): string {
+  const [a, b] = [new Date(from * 1000), new Date(to * 1000)];
+  const month = (d: Date) =>
+    d.toLocaleDateString(undefined, d.getFullYear() === at.getFullYear() ? { month: "long" } : { month: "long", year: "numeric" });
+  const day = b.toLocaleDateString(undefined, { day: "numeric", month: "long" });
+  return month(a) === month(b) && a.getFullYear() === b.getFullYear() ? `From ${month(a)}` : `From ${month(a)} to ${day}`;
+}
 
 /** A visit starts: on opening Tern, and when its window comes back after the day changed. */
 async function begin() {

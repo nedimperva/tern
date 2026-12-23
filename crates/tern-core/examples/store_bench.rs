@@ -72,6 +72,9 @@ fn main() -> anyhow::Result<()> {
     bench.report("search with filters", 100, SEARCH, || {
         store.search("inv is:unread in:inbox", None, 100).unwrap();
     });
+    bench.report("best matches of a common word", 20, NONE, || {
+        store.search_best("invoice").unwrap();
+    });
     bench.report("conversation page (50)", 200, LIST, || {
         store.list_threads(&target, None, 50).unwrap();
     });

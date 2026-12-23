@@ -56,7 +56,22 @@ pub struct Contents {
     pub todoist: Option<String>,
 }
 
-/// Which secrets go in a backup, or come out of one. Each is off unless the person ticks it.
+/// The secrets the person ticked for a backup, one by one: which accounts, by address, and whose AI keys.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SecretPicks {
+    pub accounts: Vec<String>,
+    pub ai_keys: Vec<Provider>,
+    pub todoist: bool,
+}
+
+impl SecretPicks {
+    pub fn account(&self, email: &str) -> bool {
+        self.accounts.iter().any(|a| a.eq_ignore_ascii_case(email))
+    }
+}
+
+/// Which kinds of secrets to take out of a backup.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SecretParts {
@@ -253,6 +268,19 @@ mod tests {
         assert_eq!(back.todoist.as_deref(), Some("todoist-test-token"));
         assert_eq!(back.settings, contents().settings);
         assert_eq!(open(&text, "correct horsE").unwrap_err().to_string(), WRONG);
+    }
+
+    #[test]
+    fn only_the_accounts_and_keys_picked_are_in() {
+        let picks: SecretPicks = serde_json::from_value(
+            serde_json::json!({ "accounts": ["Ada@Example.com"], "aiKeys": ["gemini"] }),
+        )
+        .unwrap();
+        assert!(picks.account("ada@example.com"));
+        assert!(!picks.account("ada@work.example"));
+        assert_eq!(picks.ai_keys, [Provider::Gemini]);
+        assert!(!picks.todoist);
+        assert!(!SecretPicks::default().account("ada@example.com"));
     }
 
     #[test]

@@ -28,15 +28,16 @@ const WILL =
 // What goes with this very mail ("u prilogu šaljem sliku", "attached is") is done as it is said, not owed.
 const ATTACHED = /(?<![\p{L}\p{N}])(u prilogu|u privitku|prilažem|prilazem|attached|attaching|enclosed|please find)(?![\p{L}\p{N}])/iu;
 
-function sentences(text: string) {
+/** A text's sentences, without the ones too short to say anything or too long to be one. */
+export function sentences(text: string, shortest = 12) {
   return text
     .split(/\n+/)
     .flatMap((line) => line.replace(/\s+/g, " ").split(/(?<=[.?!])\s+(?=[\p{Lu}"„“(])/u))
     .map((s) => s.trim())
-    .filter((s) => s.length >= 12 && s.length <= 220);
+    .filter((s) => s.length >= shortest && s.length <= 220);
 }
 
-const own = (text: string) => {
+export const own = (text: string) => {
   const at = foldAt(text);
   return at < 0 ? text : text.slice(0, at);
 };

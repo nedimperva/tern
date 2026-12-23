@@ -380,6 +380,24 @@ pub(super) fn migrate(conn: &Connection) -> Result<()> {
                                             message_id TEXT NOT NULL, thread_id TEXT NOT NULL,
                                             PRIMARY KEY (account_id, message_id));"
             }
+            // Rules made from one mail ("From now on"), and which mail each folder role's pass has acted on, so a mail
+            // the person puts back is not sorted away again.
+            38 => {
+                "CREATE TABLE rules (id INTEGER PRIMARY KEY,
+                                     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                                     created INTEGER NOT NULL, rule TEXT NOT NULL);
+                 CREATE TABLE rules_done (account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                                          message_id TEXT NOT NULL, role TEXT NOT NULL,
+                                          PRIMARY KEY (account_id, message_id, role)) WITHOUT ROWID;"
+            }
+            // Invitations: a mail's calendar part, kept beside its text, and what the person answered, by the event's
+            // own id so an updated invitation still shows the answer.
+            39 => {
+                "ALTER TABLE bodies ADD COLUMN invite TEXT;
+                 CREATE TABLE invite_answers (account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                                              uid TEXT NOT NULL, answer TEXT NOT NULL,
+                                              PRIMARY KEY (account_id, uid));"
+            }
             // Muted conversations: new mail in them skips the inbox.
             10 => "CREATE TABLE muted (account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
                                        thread_id TEXT NOT NULL, PRIMARY KEY (account_id, thread_id));",

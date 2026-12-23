@@ -103,6 +103,30 @@ export async function respond(m: ThreadMessage | undefined, kind: ReplyKind, onl
   });
 }
 
+/** An answer begun without opening the conversation: compose opens over what is on screen, with `text` in it. */
+export async function respondTo(id: number, text: string) {
+  const thread = await api.thread(id);
+  await respond(thread.find((m) => m.id === id) ?? thread[thread.length - 1], "replyAll", undefined, text);
+}
+
+/** Sends `text` as a reply to message `id` at once, with the person's signature and the usual undo: the Waiting
+ * screen's nudge, an answer to an invitation (`over` says what of the draft is its own). True once it is queued; `undone` runs if it is taken back. */
+export async function sendShort(id: number, kind: "reply" | "replyAll", text: string, says: string, undone?: () => void, done?: number[], over: Partial<Draft> = {}): Promise<boolean> {
+  try {
+    const [init, tools, { fromText }] = await Promise.all([api.replyInit(id, kind), import("../signature"), import("../editor/schema")]);
+    const sig = defaultSignature(signatures(), init.accountId, "reply");
+    const made = tools.withSignature(text, "", sig, false);
+    const out = sig?.custom && sig.html ? tools.withHtmlSignature(fromText(text), sig, false) : null;
+    const draft: Draft = { from: init.from, to: init.to, cc: init.cc, subject: init.subject, ...made, inReplyTo: init.inReplyTo, references: init.references, htmlSignature: out ? sig!.id : null, outBody: out?.body ?? null, outHtml: out?.html ?? null, ...over };
+    const token = await api.send(init.accountId, draft, settings.sendDelay, null);
+    showToast(says, [...token, ...(done ?? [])], undone, undefined, Math.max(UNDO_MS, settings.sendDelay * 1000));
+    return true;
+  } catch (e) {
+    showToast(String(e), []);
+    return false;
+  }
+}
+
 /** r: continues this conversation's draft if it has one, else replies to the focused message. With the reply already
  * open below, it goes back to it. */
 export async function reply() {

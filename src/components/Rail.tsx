@@ -2,7 +2,9 @@ import { createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js"
 import type { Account, Folder, SyncState, Target } from "../api";
 import { labelColour } from "../colours";
 import { folderTree, holds, type TreeNode, unreadUnder } from "../folderTree";
-import { filesOpen, newPeople, paperOpen, setFilesOpen, setPaperOpen, toggleSidebar } from "../app/state";
+import { drag } from "../app/drag";
+import { sidebarKey } from "../app/panes";
+import { filesOpen, newPeople, paperOpen, setFilesOpen, setPaperOpen, setToolScreen, toolScreen } from "../app/state";
 import { settings } from "../settings";
 import { AccountAvatar } from "./AccountAvatar";
 import { Icon } from "./Icon";
@@ -71,11 +73,17 @@ const toggle = (key: string, byDefault: boolean) => {
   }
 };
 
+type IconName = Parameters<typeof Icon>[0]["name"];
+/** A row above the accounts, or an icon when the sidebar is folded. */
+type Place = { name: string; icon: IconName; drop?: string; active: () => boolean; open: () => void; count?: () => number; counts?: string };
+
 /** Accounts and folders: the sidebar docked beside the list, or sliding over it from the left (Ctrl+\) when there
  * is no room for it or it is turned off. */
 export function Rail(props: {
   /** Beside the list, open until hidden: going somewhere leaves it open and Esc is the list's. */
   docked: boolean;
+  /** Folded to icons: the places, New mail and Settings, while the companion needs the space. */
+  icons?: boolean;
   onCompose: () => void;
   onSettings: () => void;
   accounts: Account[];
@@ -107,11 +115,71 @@ export function Rail(props: {
   const single = () => props.accounts.length <= 1;
   const count = (f: Folder) => (UNCOUNTED.has(f.role) ? 0 : f.unread);
   const row = (f: Folder) => (
-    <Item active={props.isTarget(targetOf(f))} onClick={() => go(targetOf(f))}>
+    <Item active={props.isTarget(targetOf(f))} onClick={() => go(targetOf(f))} drop={String(f.id)}>
       <span class="name">{ROLE_NAMES[f.role] ?? f.name}</span>
       <Count n={count(f)} />
     </Item>
   );
+
+  /** The places above the accounts: the inbox, what was put away for later, and the screens over the list. */
+  const places = (): Place[] => {
+    const role = (r: string, icon: IconName, extra?: Partial<Place>): Place => ({
+      name: ROLE_NAMES[r],
+      icon,
+      active: () => props.isTarget({ role: r }),
+      open: () => go({ role: r }),
+      ...extra,
+    });
+    return [
+      role("inbox", "inbox", {
+        name: single() ? "Inbox" : "All Inboxes",
+        active: () => INBOX_ROLES.some((r) => props.isTarget({ role: r })),
+        count: inboxUnread,
+        counts: "unread",
+        drop: "inbox",
+      }),
+      // Always there while the screener is on, so a person waiting is never one tab-switch from being seen.
+      ...(settings.screener ? [role("new_people", "user-plus", { count: newPeople, counts: "waiting" })] : []),
+      role("snoozed", "clock", { drop: "snoozed" }),
+      role("later", "book-open", { drop: "later" }),
+      { name: "Waiting", icon: "message", active: () => toolScreen() === "waiting", open: () => (setToolScreen("waiting"), close()) },
+      { name: "Coming up", icon: "calendar", active: () => toolScreen() === "coming", open: () => (setToolScreen("coming"), close()) },
+      role("marked", "highlighter"),
+      { name: "Files", icon: "paperclip", active: filesOpen, open: () => (setFilesOpen(true), close()) },
+      { name: "Paper trail", icon: "file-text", active: paperOpen, open: () => (setPaperOpen(true), close()) },
+    ];
+  };
+
+  const icons = () => (
+    <nav class="rail docked icons" aria-label="Places">
+      <button type="button" class="rail-icon top" onClick={sidebarKey} title="Show the sidebar (Ctrl+\)" aria-label="Show the sidebar">
+        <Icon name="panel-left" size={17} />
+      </button>
+      <button type="button" class="rail-icon write" onClick={() => props.onCompose()} title="New mail (C)" aria-label="New mail">
+        <Icon name="pen-line" size={16} />
+      </button>
+      <For each={places()}>
+        {(p) => (
+          <button
+            type="button"
+            class="rail-icon"
+            classList={{ active: p.active() }}
+            aria-current={p.active() ? "page" : undefined}
+            title={p.count?.() ? `${p.name}, ${p.count()} ${p.counts}` : p.name}
+            aria-label={p.name}
+            onClick={p.open}
+          >
+            <Icon name={p.icon} size={16} />
+          </button>
+        )}
+      </For>
+      <span class="grow" />
+      <button type="button" class="rail-icon" onClick={() => props.onSettings()} title="Settings (Ctrl+,)" aria-label="Settings">
+        <Icon name="settings" size={16} />
+      </button>
+    </nav>
+  );
+  if (props.icons) return icons();
 
   const nav = (
     <nav class="rail" classList={{ docked: props.docked }} aria-label="Accounts and folders">
@@ -122,7 +190,7 @@ export function Rail(props: {
           <button
             type="button"
             class="icon-button"
-            onClick={toggleSidebar}
+            onClick={sidebarKey}
             title="Hide the sidebar (Ctrl+\)"
             aria-label="Hide the sidebar"
           >
@@ -137,37 +205,19 @@ export function Rail(props: {
       {/* Only the places scroll: New mail and the foot stay put however many labels there are. */}
       <div class="rail-scroll">
       <div class="rail-group">
-        <Item active={INBOX_ROLES.some((r) => props.isTarget({ role: r }))} onClick={() => go({ role: "inbox" })} icon="inbox">
-          <span class="name">{single() ? "Inbox" : "All Inboxes"}</span>
-          <Count n={inboxUnread()} />
-        </Item>
-        {/* Always there while the screener is on, so a person waiting is never one tab-switch from being seen. */}
-        <Show when={settings.screener}>
-          <Item active={props.isTarget({ role: "new_people" })} onClick={() => go({ role: "new_people" })} icon="user-plus">
-            <span class="name">New people</span>
-            <Show when={newPeople()}>
-              <span class="count">
-                {newPeople()}
-                <span class="visually-hidden"> waiting</span>
-              </span>
-            </Show>
-          </Item>
-        </Show>
-        <Item active={props.isTarget({ role: "snoozed" })} onClick={() => go({ role: "snoozed" })} icon="clock">
-          <span class="name">Snoozed</span>
-        </Item>
-        <Item active={props.isTarget({ role: "later" })} onClick={() => go({ role: "later" })} icon="book-open">
-          <span class="name">Read later</span>
-        </Item>
-        <Item active={props.isTarget({ role: "marked" })} onClick={() => go({ role: "marked" })} icon="highlighter">
-          <span class="name">Marks</span>
-        </Item>
-        <Item active={filesOpen()} onClick={() => (setFilesOpen(true), close())} icon="paperclip">
-          <span class="name">Files</span>
-        </Item>
-        <Item active={paperOpen()} onClick={() => (setPaperOpen(true), close())} icon="file-text">
-          <span class="name">Paper trail</span>
-        </Item>
+        <For each={places()}>
+          {(p) => (
+            <Item active={p.active()} onClick={p.open} icon={p.icon} drop={p.drop}>
+              <span class="name">{p.name}</span>
+              <Show when={p.count?.()}>
+                <span class="count">
+                  {p.count!()}
+                  <span class="visually-hidden"> {p.counts}</span>
+                </span>
+              </Show>
+            </Item>
+          )}
+        </For>
       </div>
       <Show when={props.searches.length}>
         <Fold id="searches" title="Searches" byDefault>
@@ -321,6 +371,7 @@ function Tree(props: {
             <div class="rail-tree-row" style={{ "--depth": props.depth }}>
               <Item
                 active={!!n.folder && here(n.folder)}
+                drop={n.folder ? String(n.folder.id) : undefined}
                 onClick={() => (n.folder ? props.go(targetOf(n.folder)) : toggle(key, false))}
                 lead={props.dots && props.depth === 0 ? <span class="label-dot" style={{ "--label": labelColour(n.path) }} /> : undefined}
               >
@@ -381,13 +432,16 @@ function Count(props: { n: number }) {
 function Item(props: {
   active: boolean;
   onClick: () => void;
-  icon?: "inbox" | "clock" | "book-open" | "highlighter" | "user-plus" | "paperclip" | "file-text";
+  icon?: IconName;
   /** Drawn where the icon goes (a label's dot). */
   lead?: JSX.Element;
+  /** What rows can be let go over here (src/app/drag.ts). */
+  drop?: string;
   children: JSX.Element;
 }) {
+  const over = () => !!props.drop && drag()?.over === props.drop && drag()!.ok;
   return (
-    <button type="button" class="rail-item" classList={{ active: props.active }} aria-current={props.active ? "page" : undefined} onClick={props.onClick}>
+    <button type="button" class="rail-item" data-drop={props.drop} classList={{ active: props.active, over: over() }} aria-current={props.active ? "page" : undefined} onClick={props.onClick}>
       {/* Rows without an icon keep its place, so every name starts in one column. */}
       <Show when={props.icon} fallback={<span class="slot">{props.lead}</span>}>
         {(name) => <Icon name={name()} size={15} />}

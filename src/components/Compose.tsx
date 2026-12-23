@@ -2166,12 +2166,10 @@ export function Compose(props: {
                   { name: "In 2 weeks", text: "in 2 weeks" },
                 ]
           }
-          placeholder={what() === "later" ? "Send when? tomorrow 9am, mon, 3h" : "No reply by when? 3 days, mon, next week"}
-          note={
-            what() === "later"
-              ? "Tern sends it then if it's running. If it was closed, it asks before sending."
-              : "If nobody answers by then, the conversation comes back to the top of the inbox. Tern has to be running."
-          }
+          placeholder={what() === "later" ? "tomorrow 9am, mon, 3h" : "3 days, mon, next week"}
+          verb={what() === "later" ? "Send later" : "Remind me"}
+          says={(when) => (what() === "later" ? `Goes out ${when}` : `Back at the top of the inbox ${when}, if nobody has answered`)}
+          note={what() === "later" ? "If Tern is closed then, it asks before sending." : undefined}
           onPick={(due) => {
             // Read before closing: the Show's value is gone once `picking` is null.
             const later = what() === "later";

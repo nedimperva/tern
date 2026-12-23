@@ -61,6 +61,11 @@ export function ConversationRow(props: {
   minutes?: number | null;
   /** Done, Snooze and Star on this row, shown over its date while the pointer is on it (idea 17). */
   onQuick?: (what: "done" | "snooze" | "star") => void;
+  /** A right-click on it. */
+  onMenu?: (e: MouseEvent) => void;
+  /** Its menu is open, or it is being dragged. */
+  aimed?: boolean;
+  dragged?: boolean;
 }) {
   const lit = (text: string) => <Lit text={text} words={props.hits} />;
   // A sign-in code is worth a chip only while it can still be used (idea 114).
@@ -74,8 +79,9 @@ export function ConversationRow(props: {
       class="crow"
       role="option"
       aria-selected={props.selected}
-      classList={{ focused: props.focused, selected: props.selected, unread: props.row.unread > 0, two: props.narrow }}
-      onMouseDown={props.onClick}
+      classList={{ focused: props.focused, selected: props.selected, unread: props.row.unread > 0, two: props.narrow, aimed: props.aimed, dragged: props.dragged }}
+      onMouseDown={(e) => !e.button && props.onClick(e)}
+      onContextMenu={props.onMenu}
       onDblClick={props.onOpen}
     >
       <span class="mark">

@@ -1,10 +1,10 @@
 // Settings → Backup: Tern's setup as one file, to move to another computer or keep a copy. The person picks the
 // parts, on the way out and on the way in. Passwords and keys stay out unless ticked, with a warning when they are.
 
-import { createSignal, For, onMount, Show } from "solid-js";
-import { type Account, type AiProvider, api, type SecretParts, type UnlockedSettings } from "../../api";
+import { createMemo, createSignal, For, onMount, Show } from "solid-js";
+import { type Account, type AiProvider, api, type SecretParts, type SecretPicks, type Signature, type Snippet, type UnlockedSettings } from "../../api";
 import { setTodoistOn } from "../../app/tasks";
-import { type Backup, countOf, dataFrom, makeBackup, type Part, PARTS, partsOf, readBackup, settingsFrom } from "../../backup";
+import { type Backup, type BackupData, countOf, dataFrom, makeBackup, type Part, PARTS, partsOf, readBackup, settingsFrom } from "../../backup";
 import { setSetting, settings, type Settings } from "../../settings";
 import { Chip, Group, Preview, Row, Switch } from "./shared";
 
@@ -56,25 +56,39 @@ export function BackupSettings(props: { accounts: Account[]; onAccountsChanged: 
   };
 
   // What there is here to save, for the rows' lines and the preview.
-  const [counts, setCounts] = createSignal<Partial<Record<Part, number>>>({});
-  const [keysHere, setKeysHere] = createSignal<string[]>([]);
+  const [found, setFound] = createSignal<{ snippets: Snippet[]; signatures: Signature[]; data: BackupData } | null>(null);
+  const [keysHere, setKeysHere] = createSignal<typeof PROVIDERS>([]);
   const [todoistHere, setTodoistHere] = createSignal(false);
   onMount(() => {
     void Promise.all([api.snippets(), api.signatures(), api.backupData()]).then(
-      ([a, b, d]) => setCounts({ settings: 1, snippets: a.length, signatures: b.length, senders: d.senders?.length ?? 0, notes: d.notes?.length ?? 0, styles: d.styles?.length ?? 0 }),
+      ([snippets, signatures, data]) => setFound({ snippets, signatures, data }),
       () => {},
     );
-    void Promise.all(PROVIDERS.map((p) => api.aiHasKey(p.id).catch(() => false))).then((has) => setKeysHere(PROVIDERS.filter((_, i) => has[i]).map((p) => p.name)));
+    void Promise.all(PROVIDERS.map((p) => api.aiHasKey(p.id).catch(() => false))).then((has) => setKeysHere(PROVIDERS.filter((_, i) => has[i])));
     void api.todoistConnected().then(setTodoistHere, () => {});
   });
 
   // Export: every everyday part is in unless taken out; every secret is out unless ticked.
   const [out, setOut] = createSignal<Part[]>([...PARTS]);
-  const [outSecrets, setOutSecrets] = createSignal<SecretParts>(NONE);
+  // Accounts are in unless taken out: with one out, nothing of it is in the file.
+  const [leftOut, setLeftOut] = createSignal<string[]>([]);
+  const goes = (a: Account) => !leftOut().includes(a.email);
+  const going = () => props.accounts.filter(goes);
+  const [withPasswords, setWithPasswords] = createSignal(false);
+  const [keys, setKeys] = createSignal<AiProvider[]>([]);
+  const [token, setToken] = createSignal(false);
+  const outSecrets = (): SecretPicks => ({ accounts: withPasswords() ? going().map((a) => a.email) : [], aiKeys: keys(), todoist: token() });
+  const outKeys = () => keysHere().filter((k) => keys().includes(k.id));
+  const counts = createMemo((): Partial<Record<Part, number>> => {
+    const f = found();
+    if (!f) return {};
+    const b = makeBackup({ settings, accounts: props.accounts, ...f, leftOut: leftOut() });
+    return Object.fromEntries(PARTS.map((p) => [p, countOf(b, p)]));
+  });
   const [passphrase, setPassphrase] = createSignal("");
   const [again, setAgain] = createSignal("");
   const pick = (p: Part, on: boolean) => setOut((now) => (on ? PARTS.filter((x) => x === p || now.includes(x)) : now.filter((x) => x !== p)));
-  const sealing = () => anySecret(outSecrets());
+  const sealing = () => outSecrets().accounts.length > 0 || keys().length > 0 || token();
 
   const exportNow = () =>
     run(async () => {
@@ -82,14 +96,14 @@ export function BackupSettings(props: { accounts: Account[]; onAccountsChanged: 
       if (sealing() && passphrase().length < 8) throw new Error("Choose a passphrase of at least 8 characters.");
       if (sealing() && passphrase() !== again()) throw new Error("The two passphrases differ.");
       const [snippets, signatures, data] = await Promise.all([api.snippets(), api.signatures(), api.backupData()]);
-      const backup = makeBackup({ settings: { ...settings }, accounts: props.accounts, snippets, signatures, data, parts: out() });
+      const backup = makeBackup({ settings: { ...settings }, accounts: props.accounts, snippets, signatures, data, parts: out(), leftOut: leftOut() });
       const saved = await api.exportSettings(JSON.stringify(backup, null, 2), sealing() ? passphrase() : null, sealing() ? outSecrets() : null);
       if (!saved) return null;
       const what = out().filter((p) => countOf(backup, p) > 0).map((p) => (p === "settings" ? "your settings" : PART[p].chip(countOf(backup, p))));
       const secrets = [
-        outSecrets().accounts ? `${plural(props.accounts.length, "account")} with ${props.accounts.length === 1 ? "its password" : "their passwords"}` : "",
-        outSecrets().aiKeys && keysHere().length ? `your ${list(keysHere())} ${keysHere().length === 1 ? "key" : "keys"}` : "",
-        outSecrets().todoist && todoistHere() ? "your Todoist token" : "",
+        withPasswords() && going().length ? `${plural(going().length, "account")} with ${going().length === 1 ? "its password" : "their passwords"}` : "",
+        outKeys().length ? `your ${list(outKeys().map((k) => k.name))} ${outKeys().length === 1 ? "key" : "keys"}` : "",
+        token() ? "your Todoist token" : "",
       ].filter(Boolean);
       if (!sealing()) return `Exported ${list(what)}.`;
       setPassphrase("");
@@ -234,13 +248,11 @@ export function BackupSettings(props: { accounts: Account[]; onAccountsChanged: 
       <Preview label="What goes in the file">
         <div class="backup-chips">
           <For each={out().filter((p) => counts()[p] !== 0)}>{(p) => <Chip tone="ok">{counts()[p] != null ? PART[p].chip(counts()[p] ?? 0) : PART[p].title}</Chip>}</For>
-          <Show when={outSecrets().accounts}>
-            <Chip tone="warn">{plural(props.accounts.length, "account")} with passwords</Chip>
+          <Show when={outSecrets().accounts.length}>
+            <Chip tone="warn">{going().length === 1 && props.accounts.length > 1 ? `${going()[0].email} with its password` : `${plural(going().length, "account")} with passwords`}</Chip>
           </Show>
-          <Show when={outSecrets().aiKeys}>
-            <Chip tone="warn">AI keys</Chip>
-          </Show>
-          <Show when={outSecrets().todoist}>
+          <For each={outKeys()}>{(k) => <Chip tone="warn">{k.name} key</Chip>}</For>
+          <Show when={token()}>
             <Chip tone="warn">Todoist token</Chip>
           </Show>
           <Show when={!sealing()}>
@@ -257,20 +269,40 @@ export function BackupSettings(props: { accounts: Account[]; onAccountsChanged: 
           )}
         </For>
       </Group>
+      <Show when={props.accounts.length > 1}>
+        <Group title="Accounts" note="nothing of one you turn off goes in">
+          <For each={props.accounts}>
+            {(a) => (
+              <Row title={a.email}>
+                <Switch label={`Export ${a.email}`} on={goes(a)} onChange={(on) => setLeftOut((now) => (on ? now.filter((e) => e !== a.email) : [...now, a.email]))} />
+              </Row>
+            )}
+          </For>
+        </Group>
+      </Show>
       <Group title="Passwords and keys" note="only when you turn them on">
-        <Row title="Accounts and passwords" help={`${plural(props.accounts.length, "account")}: server details, aliases, and the password or Google sign-in`}>
-          <Switch
-            label="Export accounts and passwords"
-            on={outSecrets().accounts}
-            disabled={!props.accounts.length}
-            onChange={(on) => setOutSecrets({ ...outSecrets(), accounts: on })}
-          />
+        <Row
+          title="Accounts and passwords"
+          help={going().length ? `${going().length < props.accounts.length ? list(going().map((a) => a.email)) : plural(going().length, "account")}: server details, aliases, and the password or Google sign-in` : "No account picked"}
+        >
+          <Switch label="Export accounts and passwords" on={outSecrets().accounts.length > 0} disabled={!going().length} onChange={setWithPasswords} />
         </Row>
-        <Row title="AI keys" help={keysHere().length ? `${list(keysHere())}` : "None saved here"}>
-          <Switch label="Export AI keys" on={outSecrets().aiKeys} disabled={!keysHere().length} onChange={(on) => setOutSecrets({ ...outSecrets(), aiKeys: on })} />
-        </Row>
+        <For
+          each={keysHere()}
+          fallback={
+            <Row title="AI keys" help="None saved here">
+              <Switch label="Export AI keys" on={false} disabled onChange={() => {}} />
+            </Row>
+          }
+        >
+          {(k) => (
+            <Row title={`${k.name} key`} help="The API key saved in Settings → AI">
+              <Switch label={`Export the ${k.name} key`} on={keys().includes(k.id)} onChange={(on) => setKeys((now) => (on ? [...now, k.id] : now.filter((id) => id !== k.id)))} />
+            </Row>
+          )}
+        </For>
         <Row title="Todoist token" help={todoistHere() ? "The API token Settings → Todoist connected with" : "Todoist isn't connected"}>
-          <Switch label="Export the Todoist token" on={outSecrets().todoist} disabled={!todoistHere()} onChange={(on) => setOutSecrets({ ...outSecrets(), todoist: on })} />
+          <Switch label="Export the Todoist token" on={token()} disabled={!todoistHere()} onChange={setToken} />
         </Row>
         <Show when={sealing()}>
           <div class="setting sub backup-warning" role="note">

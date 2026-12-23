@@ -14,20 +14,23 @@ use schema::{backup_before_migrating, migrate};
 use serde::Serialize;
 
 mod accounts;
+mod ahead;
 mod drafts;
 mod marks;
 mod outbox;
 mod people;
 pub use people::{open_link, parse_open_link};
 mod reading;
+mod rules;
 mod schema;
+mod searching;
 mod settings;
 mod syncing;
 mod threads;
 pub use threads::ThreadUndo;
 mod writing;
 
-const SCHEMA_VERSION: i64 = 38;
+const SCHEMA_VERSION: i64 = 40;
 
 /// What a mark is kept by: the message's Message-ID, or its row for mail without one.
 const KEY: &str = "COALESCE(m.message_id, '#' || m.id)";

@@ -1,7 +1,12 @@
+import { sidebarKey } from "../app/panes";
 import { createEffect, createMemo, createSignal, For, type JSX, Show } from "solid-js";
-import { go, isSaved, loadMore, searchServer, searchTotal, serverFound, splitIndex, SPLITS, tabUnread, title, toggleSaved, toggleSelected } from "../app/list";
+import { go, isSaved, loadMore, searchBest, searchServer, searchTotal, serverFound, splitIndex, SPLITS, tabUnread, title, toggleSaved, toggleSelected } from "../app/list";
 import { open } from "../app/conversation";
-import { act } from "../app/actions";
+import { act, aimed } from "../app/actions";
+import { bindings } from "../app/bindings";
+import { drag, startDrag } from "../app/drag";
+import { aimAt, aimDone, rowMenu } from "../app/rowMenu";
+import { PointerMenu } from "./ActionMenu";
 import { keyOf, rowKey } from "../app/rows";
 import { dropSearchChip, setSearchWords, splitSearch, toggleSearchFilter } from "../searchTokens";
 import {
@@ -21,14 +26,15 @@ import {
   setFocus,
   setQuery,
   setSnoozing,
-  toggleSidebar,
 } from "../app/state";
 import { coverage, coverageShort, inboxZero, listedHere } from "../app/status";
 import { ROW_HEIGHTS, settings, SPLIT_ROW_EXTRA } from "../settings";
-import { colourOf } from "../colours";
+import { colourOf, labelColour } from "../colours";
+import { hitWords } from "../hits";
 import { newMessage } from "../app/composing";
 import { api, type Target, type ThreadRow } from "../api";
 import { ConversationRow, participants } from "./ConversationRow";
+import { Avatar } from "./ConversationView";
 import { Icon, type IconName } from "./Icon";
 import { SelectionBar } from "./SelectionBar";
 import { SyncButton } from "./SyncButton";
@@ -125,6 +131,22 @@ export function ListPane(props: {
   /** A row's hover buttons act on that row alone, as its key would on the focused one. */
   const quick = (row: ThreadRow, what: "done" | "snooze" | "star") =>
     what === "done" ? void act("archive", [row]) : what === "snooze" ? setSnoozing([row]) : void act(row.flagged ? "unstar" : "star", [row]);
+  /** A right-click's menu, where the pointer was; the menu key opens it under the focused row. */
+  const [rowsMenu, setRowsMenu] = createSignal<{ x: number; y: number } | null>(null);
+  const menuFor = (e: MouseEvent, row: ThreadRow) => {
+    e.preventDefault();
+    e.stopPropagation();
+    aimAt(row);
+    setRowsMenu({ x: e.clientX, y: e.clientY });
+  };
+  const menuByKey = (e: MouseEvent) => {
+    const row = rows()[focus()];
+    const box = row && document.getElementById(rowId(row))?.getBoundingClientRect();
+    if (!box) return;
+    e.preventDefault();
+    aimAt(row);
+    setRowsMenu({ x: box.left + 40, y: box.bottom });
+  };
   /** Rows the server's search added beyond what was found here. */
   const added = () => rows().filter((r) => r.fromServer).length;
   const onSearchKey = (e: KeyboardEvent) => {
@@ -169,9 +191,9 @@ export function ListPane(props: {
     searchBox.input?.focus();
   };
 
-  /** The filters a tap adds, as a panel under the field or, docked, one row above the results. */
-  const Quick = (p: { docked?: boolean }) => (
-    <fieldset class="search-quick" classList={{ docked: p.docked }}>
+  /** The filters a tap adds, as a panel under the field until there are results. */
+  const Quick = () => (
+    <fieldset class="search-quick">
       <legend class="kicker">Narrow it</legend>
       <div class="quick-row">
         <For each={QUICK}>
@@ -189,12 +211,54 @@ export function ListPane(props: {
         </For>
       </div>
       {/* The words each chip adds show on it, so they can be typed next time (idea 16). */}
-      <Show when={!p.docked}>
-        <p class="quick-hint">Or type them. Quote a phrase, put - before a word to leave it out.</p>
-      </Show>
+      <p class="quick-hint">Or type them. Quote a phrase, put - before a word to leave it out.</p>
     </fieldset>
   );
   const filtersDocked = () => searching() && rows().length > 0;
+  /** Results that lead: "Best matches", then the rest by date. */
+  const ranked = createMemo(() => searching() && !!rows()[0]?.best);
+  const bestHeading = (row: ThreadRow, above: ThreadRow | undefined) => (!above ? "Best matches" : above.best && !row.best ? "Newest first" : null);
+  /** Who, which files and which label the results share, a click away (ui.md §4.1a). */
+  const Shared = () => {
+    const best = () => (searchBest()?.query === query().trim() ? searchBest() : null);
+    const count = (n: number) => `${n.toLocaleString()}${best()?.more ? "+" : ""}`;
+    const quoted = (v: string) => (/\s/.test(v) ? `"${v}"` : v);
+    const has = (token: string) => query().toLowerCase().includes(token.toLowerCase());
+    const plain = () => (hitWords(words()).length === 1 ? hitWords(words())[0] : "");
+    return (
+      <Show when={best()}>
+        {(b) => (
+          <>
+            <Show when={!has("from:") && b().person}>
+              {(p) => (
+                <button type="button" class="shared" title={`Only mail from ${p().email}`} onClick={() => toggleQuick(`from:${p().email}`)}>
+                  <Avatar addr={p().email} name={p().name} />
+                  {p().name || p().email} <span>{count(p().count)}</span>
+                </button>
+              )}
+            </Show>
+            <Show when={!has("filename:") && plain() && b().files}>
+              <button type="button" class="shared" onClick={() => setQuery(`filename:${quoted(plain())} `)}>
+                <Icon name="paperclip" size={14} />
+                Files named {plain()} <span>{b().files.toLocaleString()}</span>
+              </button>
+            </Show>
+            <Show when={!has("in:") && !has("label:") && b().label}>
+              {(l) => (
+                <button type="button" class="shared" title={`Only mail in ${l().name}`} onClick={() => toggleQuick(`in:${quoted(l().name.toLowerCase())}`)}>
+                  <i class="label-dot" style={{ "--label": labelColour(l().name) }} />
+                  {l().name} <span>{count(l().count)}</span>
+                </button>
+              )}
+            </Show>
+            <Show when={b().person || b().files || b().label}>
+              <span class="rule" />
+            </Show>
+          </>
+        )}
+      </Show>
+    );
+  };
 
   /** Which list this is and searching it: in Tern's own title bar when there is one, else a row of its own. One
    * element (`display: contents`, so the row's layout holds), not loose parts: loose, swapping the tabs for
@@ -255,6 +319,12 @@ export function ListPane(props: {
             onFocus={() => setSearchFocused(true)}
             onBlur={() => setSearchFocused(false)}
           />
+          <Show when={searching() && rows().length}>
+            <span class="found">{foundCount()}</span>
+            <button type="button" class="clear" aria-label="Clear the search" title="Clear the search (Esc)" onMouseDown={(e) => e.preventDefault()} onClick={() => (setQuery(""), searchBox.input?.blur())}>
+              <Icon name="x" size={14} />
+            </button>
+          </Show>
           {/* Before there are results the filters float under the field; after, they take a row under the count, so
               they stop covering the first results (idea 100). */}
           <Show when={searchFocused() && !filtersDocked()}>
@@ -284,7 +354,7 @@ export function ListPane(props: {
           <button
             type="button"
             class="icon-button"
-            onClick={toggleSidebar}
+            onClick={sidebarKey}
             title="Show the sidebar (Ctrl+\)"
             aria-label="Show the sidebar"
           >
@@ -301,19 +371,25 @@ export function ListPane(props: {
       <Show when={selection().size > 0}>
         <SelectionBar />
       </Show>
-      {/* How many were found leads; what was searched how, and the server's search, follow (idea 15). */}
+      {/* What the results share and the filters that narrow them, one row; what was searched how, and the server's
+          search, end it (ui.md §4.1a). */}
       <Show when={searching() && (rows().length || partial())}>
         <div class="search-note">
-          {/* One line: how many, in what order, what was searched how, then the server's search (idea 81). */}
-          <Show when={rows().length}>
-            <strong class="found">{foundCount()}</strong>
-          </Show>
-          <Show when={rows().length > 1}>
-            <span>· newest first</span>
+          <Show when={filtersDocked()}>
+            <div class="search-chips">
+              <Shared />
+              <For each={QUICK.filter(([, token]) => !chips().includes(token))}>
+                {([name, token]) => (
+                  <button type="button" title={token} onClick={() => toggleQuick(token)}>
+                    {name}
+                  </button>
+                )}
+              </For>
+            </div>
           </Show>
           <Show when={partial()}>
             <span class="coverage" title={coverage()}>
-              · {coverageShort()}
+              {coverageShort()}
             </span>
           </Show>
           <Show when={partial()}>
@@ -341,9 +417,6 @@ export function ListPane(props: {
           </Show>
         </div>
       </Show>
-      <Show when={searchFocused() && filtersDocked()}>
-        <Quick docked />
-      </Show>
       <Show
         when={rows().length}
         fallback={
@@ -356,7 +429,7 @@ export function ListPane(props: {
                   <p>
                     Search also takes filters: <code>from:</code> <code>to:</code> <code>subject:</code> <code>is:unread</code>{" "}
                     <code>is:starred</code> <code>is:marked</code> <code>has:note</code> <code>is:snoozed</code>{" "}
-                    <code>has:attachment</code> <code>in:sent</code>{" "}
+                    <code>has:attachment</code> <code>filename:pdf</code> <code>in:sent</code>{" "}
                     <code>before:2026-01-31</code> <code>newer_than:7d</code> <code>larger:5m</code>. Quote a
                     phrase, put <code>-</code> before what to leave out, <code>OR</code> between words for either.
                   </p>
@@ -371,14 +444,18 @@ export function ListPane(props: {
         <div class="visually-hidden" aria-live="polite">
           {spoken()}
         </div>
+        <Show when={rowsMenu()} keyed>
+          {(at) => <PointerMenu x={at.x} y={at.y} label="Actions" items={() => rowMenu(bindings())} onClose={() => (setRowsMenu(null), aimDone())} />}
+        </Show>
         <VirtualList
+          onMenuKey={menuByKey}
           items={rows()}
           rowHeight={ROW_HEIGHTS[settings.density] + (props.split ? SPLIT_ROW_EXTRA : 0)}
           selected={focus()}
           label={searching() ? `Search results for ${query()}` : title()}
           activeId={rows()[focus()] ? rowId(rows()[focus()]) : undefined}
           onEnd={loadMore}
-          heading={dated() ? (row, above) => dayHeading(row, above) : undefined}
+          heading={dated() ? (row, above) => dayHeading(row, above) : ranked() ? bestHeading : undefined}
           headingHeight={DAY_HEADING}
           resetKey={listed()}
         >
@@ -396,8 +473,14 @@ export function ListPane(props: {
               onClick={(e) => {
                 setFocus(index());
                 if (e.shiftKey || e.ctrlKey || e.metaKey) toggleSelected(row);
-                else if (openRow()) void open(row);
+                else {
+                  startDrag(e, row);
+                  if (openRow()) void open(row);
+                }
               }}
+              onMenu={(e) => menuFor(e, row)}
+              aimed={!!rowsMenu() && aimed()?.some((r) => rowKey(r) === rowKey(row))}
+              dragged={drag()?.rows.some((r) => rowKey(r) === rowKey(row))}
               onOpen={() => open(row)}
               minutes={readMinutes()?.get(row.id)}
               onQuick={props.split || selection().size > 0 || role() === "new_people" ? undefined : (what) => quick(row, what)}

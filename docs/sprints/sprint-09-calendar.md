@@ -22,6 +22,11 @@ Graph calendar APIs are backlog.
 shows Accept/Tentative/Decline (`Cmd+Shift+Y/T/N`) and the reply goes out as iTIP; `Cmd+Shift+E` creates
 an event from the current mail with the date it mentions.
 
+Built ahead of the calendar (2026-12-23, branch `sprint/05-next-ideas`): the RSVP slice without a calendar. An
+invitation in a mail shows as a card with Yes, Maybe and No (`src/invite.ts`, `InviteCard.tsx`), and the answer goes out
+through the outbox as a `METHOD:REPLY` part. What else is on that day comes from the mail, not a calendar. Not yet
+answered to a real organiser (Google, Outlook).
+
 ## Tasks
 
 ### Sync (`tern-core::cal`)

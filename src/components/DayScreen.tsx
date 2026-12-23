@@ -2,7 +2,7 @@ import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Icon } from "./Icon";
 import { api, type AiOvernight, type ThreadRow } from "../api";
 import { asRow } from "../app/rows";
-import { closeScreen, start } from "../day";
+import { closeScreen, letOlderGo, olderLater, olderOffered, olderSpan, start, todaysWords } from "../day";
 import { waitedFor, waitingSince } from "../listDays";
 import { typing } from "../keys";
 import { setSetting, settings } from "../settings";
@@ -142,10 +142,69 @@ function WeekCard(props: { waiting: ThreadRow[]; onOpen: (row: ThreadRow) => voi
   );
 }
 
+/** What waits from before the last two weeks, as one block with one decision. Nothing is deleted or moved. */
+function Older(props: { onLook: () => void }) {
+  // What the person just let go, kept on screen with its undo until the screen closes.
+  const [gone, setGone] = createSignal<{ count: number; undo: () => void } | null>(null);
+  const older = () => start()!.older;
+  // The engine stops counting at 2,000.
+  const many = (n: number) => (n >= 2000 ? "More than 2,000" : n.toLocaleString());
+  return (
+    <Show
+      when={!gone()}
+      fallback={
+        <p class="tide-older-gone" role="status">
+          {many(gone()!.count)} older {gone()!.count === 1 ? "one no longer waits" : "ones no longer wait"} here.{" "}
+          <button type="button" class="link" onClick={() => (gone()!.undo(), setGone(null))}>
+            Undo
+          </button>
+        </p>
+      }
+    >
+      <Show when={olderOffered()}>
+        <div class="tide-older">
+          <h3>
+            {many(older().count)} older {older().count === 1 ? "conversation" : "conversations"}
+          </h3>
+          <p>
+            {olderSpan(older().from, older().to)}.{" "}
+            {older().count === 1
+              ? "It may have settled itself by now. It stays in the inbox and in search either way."
+              : "Many have settled themselves by now. They stay in the inbox and in search either way."}
+          </p>
+          <div class="tide-older-actions">
+            <button type="button" class="link" onClick={props.onLook}>
+              Look through {older().count === 1 ? "it" : "them"}
+            </button>
+            <button
+              type="button"
+              class="word"
+              onClick={() => {
+                const count = older().count;
+                setGone({ count, undo: letOlderGo() });
+              }}
+              title="They stop waiting here. Nothing is moved or deleted"
+            >
+              Let {older().count === 1 ? "it" : "them"} go
+            </button>
+            <button type="button" class="word" onClick={olderLater} title="Ask again in a week">
+              Not now
+            </button>
+          </div>
+        </div>
+      </Show>
+    </Show>
+  );
+}
+
 export function DayScreen(props: {
   name: string;
   /** Start the run through what needs the person (Enter). */
   onStart: () => void;
+  /** Every question nobody answered, on its own screen. */
+  onWaiting: () => void;
+  /** Go through the older conversations one at a time. */
+  onOlder: () => void;
   /** Done all the updates that came in (Shift+E). */
   onDoneUpdates: () => void;
   /** Open one conversation from the screen. */
@@ -159,9 +218,7 @@ export function DayScreen(props: {
   const night = hour >= 19 || hour < 6;
   const greeting = () => {
     const when = hour < 12 && hour >= 5 ? "Good morning" : hour < 18 && hour >= 12 ? "Good afternoon" : "Good evening";
-    const n = s().needYou.length;
-    const tide = n > 6 ? "A busy tide today." : n > 2 ? "A steady tide today." : "A calm tide today.";
-    return `${when}${props.name ? `, ${props.name}` : ""}. ${tide}`;
+    return `${when}${props.name ? `, ${props.name}` : ""}. ${todaysWords(s().needYou.length)}`;
   };
   const kicker = () =>
     new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
@@ -238,7 +295,7 @@ export function DayScreen(props: {
           <h2 id="tide-need">
             Needs you <span class="count">{s().needYou.length || ""}</span>
           </h2>
-          <For each={s().needYou.slice(0, 5)} fallback={<p class="tide-empty">Nothing waits on you.</p>}>
+          <For each={s().needYou.slice(0, 5)} fallback={<p class="tide-empty">Nothing new waits on you.</p>}>
             {(t) => <Line row={t} when={waitedFor(t.date)} words={t.snippet} />}
           </For>
           <Show when={s().needYou.length > 5}>
@@ -246,6 +303,7 @@ export function DayScreen(props: {
               and {s().needYou.length - 5} more
             </button>
           </Show>
+          <Older onLook={props.onOlder} />
         </section>
 
         <section aria-labelledby="tide-waiting">
@@ -255,6 +313,9 @@ export function DayScreen(props: {
           <For each={s().waiting.slice(0, 4)} fallback={<p class="tide-empty">Nobody owes you an answer.</p>}>
             {(t) => <Line row={t} when={waitingSince(t.date)} lead="You wrote: " />}
           </For>
+          <button type="button" class="link tide-more" onClick={props.onWaiting}>
+            Everything you asked
+          </button>
           <Show when={s().back.length}>
             <h2 class="tide-sub">
               Came back today <span class="count">{s().back.length}</span>

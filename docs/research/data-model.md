@@ -252,6 +252,28 @@ CREATE TABLE account_aliases (account_id INTEGER NOT NULL REFERENCES accounts(id
                               PRIMARY KEY (account_id, email));
 ```
 
+## v39 — rules made from a mail (implemented 2026-12-23)
+"From now on, for mail like this". `rule` is the rule as JSON (`models::Rule`: who, which words, sent to which address, with a file or
+not, and where to). The first rule that fits wins, on new mail in the inbox as a sync brings it; what it does goes
+through `outbox` like any action. `rules_done` remembers which mail was acted on, so one the person puts back stays.
+```sql
+CREATE TABLE rules (id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                    created INTEGER NOT NULL, rule TEXT NOT NULL);
+CREATE TABLE rules_done (account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                         message_id TEXT NOT NULL, role TEXT NOT NULL,
+                         PRIMARY KEY (account_id, message_id, role)) WITHOUT ROWID;
+```
+
+## v40 — invitations (implemented 2026-12-23)
+A mail's `text/calendar` part, kept beside its text; bodies downloaded before this read it from the server the first
+time they are opened (`read_invite`). The person's answer is kept by the event's own id, so an updated invitation
+still shows it.
+```sql
+ALTER TABLE bodies ADD COLUMN invite TEXT;
+CREATE TABLE invite_answers (account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                             uid TEXT NOT NULL, answer TEXT NOT NULL, PRIMARY KEY (account_id, uid));
+```
+
 ## Next (planned for package 01: sync v2, threads; version number allocated when implemented)
 ```sql
 ALTER TABLE accounts ADD COLUMN caps TEXT NOT NULL DEFAULT '{}';               -- JSON: condstore, qresync, move, idle, gmail_ext

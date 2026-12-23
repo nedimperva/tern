@@ -1,6 +1,9 @@
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { api } from "../api";
+import { dayKey, monthGrid } from "../dateRange";
+import type { MailTimes } from "../snoozeTimes";
 import { until } from "./ConversationRow";
+import { Icon } from "./Icon";
 
 /** The choices before anything is typed; each is what the engine's time reader understands. */
 export type Preset = { name: string; text: string };
@@ -12,24 +15,59 @@ const PRESETS: Preset[] = [
   { name: "Next week", text: "next week" },
 ];
 
-type Choice = { name: string; due: number };
+type Choice = { name: string; due: number; said?: string };
 
-/** `h`: until when a conversation is snoozed. Typing reads a time ("tomorrow 9am", "3h", "mon", "dec 3"). Compose
- * uses the same picker for Send later and Remind me, with its own title and note. */
+const monthName = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
+const WEEK = Array.from({ length: 7 }, (_, i) => new Intl.DateTimeFormat(undefined, { weekday: "narrow" }).format(new Date(2026, 10, 16 + i)));
+const longDay = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" });
+const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+/** "today at 6:00 PM", "on Thursday, December 31 at 9:00 AM". */
+const said = (due: number) => {
+  const d = new Date(due * 1000);
+  return `${dayKey(d) === dayKey(new Date()) ? "today" : `on ${longDay.format(d)}`} at ${clock.format(d)}`;
+};
+/** The hour a day picked in the month means, as "tomorrow" does. */
+const MORNING = 8;
+
+/** `h`: until when a conversation is snoozed. Times made from the mail lead (§4.6), then the usual ones; typing
+ * reads a time ("tomorrow 9am", "3h", "mon", "dec 3"), and the month picks a day. Compose uses the same picker for
+ * Send later and Remind me, with its own title and words. */
 export function SnoozePicker(props: {
   count: number;
   onPick: (due: number) => void;
   onClose: () => void;
   title?: string;
   placeholder?: string;
-  note?: string;
   presets?: Preset[];
+  /** The button's word, and the line beside it for a time. */
+  verb?: string;
+  says?: (when: string) => string;
+  /** Said under that line, when it needs saying. */
+  note?: string;
+  /** Times the mail itself names, read when the picker opens. */
+  fromMail?: () => Promise<MailTimes>;
+  /** Days something already comes back, or goes out, on (seconds). */
+  taken?: () => Promise<number[]>;
 }) {
   const [presets, setPresets] = createSignal<Choice[]>([]);
   const [typed, setTyped] = createSignal("");
   const [parsed, setParsed] = createSignal<number | null>(null);
   const [index, setIndex] = createSignal(0);
+  const [mail, setMail] = createSignal<MailTimes>({ times: [], day: null });
+  const [taken, setTaken] = createSignal<ReadonlySet<string>>(new Set());
+  /** A day picked in the month, instead of a line of the list. */
+  const [picked, setPicked] = createSignal<number | null>(null);
+  const today = new Date();
+  const [month, setMonth] = createSignal(new Date(today.getFullYear(), today.getMonth(), 1));
+  let input!: HTMLInputElement;
 
+  onMount(() => {
+    void props.fromMail?.().then((m) => {
+      setMail(m);
+      if (index() > 0 && !typed().trim()) setIndex(index() + m.times.length);
+    }, () => {});
+    void props.taken?.().then((t) => setTaken(new Set(t.map((s) => dayKey(new Date(s * 1000))))), () => {});
+  });
   onMount(async () => {
     const out: Choice[] = [];
     for (const p of props.presets ?? PRESETS) {
@@ -44,13 +82,29 @@ export function SnoozePicker(props: {
     on(typed, async (text) => {
       const ticket = ++asked;
       const due = text.trim() ? await api.parseWhen(text) : null;
-      if (ticket === asked) (setParsed(due), setIndex(0));
+      if (ticket === asked) (setParsed(due), setIndex(0), setPicked(null));
     }),
   );
   const choices = (): Choice[] => {
-    if (!typed().trim()) return presets();
+    if (!typed().trim()) return [...mail().times, ...presets()];
     const due = parsed();
     return due == null ? [] : [{ name: typed().trim(), due }];
+  };
+  const chosen = () => picked() ?? choices()[index()]?.due ?? null;
+  const lineAt = (i: number) => (setPicked(null), setIndex(i));
+  // The month follows the time in hand.
+  createEffect(
+    on(chosen, (due) => {
+      if (due == null) return;
+      const d = new Date(due * 1000);
+      setMonth((m) => (m.getFullYear() === d.getFullYear() && m.getMonth() === d.getMonth() ? m : new Date(d.getFullYear(), d.getMonth(), 1)));
+    }),
+  );
+  const pickDay = (d: Date) => {
+    const due = Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate(), MORNING).getTime() / 1000);
+    // Today's morning has passed: an hour from now, as "later" would.
+    setPicked(due * 1000 > Date.now() ? due : Math.floor(Date.now() / 1000) + 3600);
+    input.focus();
   };
 
   // 1–5 on an empty field pick that time (idea 38). A time typed with a digit first ("3h") must still work, so the
@@ -76,7 +130,7 @@ export function SnoozePicker(props: {
     if (!typed() && /^[1-9]$/.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey && list[Number(e.key) - 1]) {
       e.preventDefault();
       pending.digit = e.key;
-      setIndex(Number(e.key) - 1);
+      lineAt(Number(e.key) - 1);
       const pick = list[Number(e.key) - 1];
       digitTimer = window.setTimeout(() => {
         pending.digit = "";
@@ -85,11 +139,11 @@ export function SnoozePicker(props: {
       return;
     }
     if (e.key === "Escape") props.onClose();
-    else if (e.key === "ArrowDown") setIndex((index() + 1) % Math.max(1, list.length));
-    else if (e.key === "ArrowUp") setIndex((index() - 1 + list.length) % Math.max(1, list.length));
+    else if (e.key === "ArrowDown") lineAt((index() + 1) % Math.max(1, list.length));
+    else if (e.key === "ArrowUp") lineAt((index() - 1 + list.length) % Math.max(1, list.length));
     else if (e.key === "Enter") {
-      const c = list[index()];
-      if (c) props.onPick(c.due);
+      const due = chosen();
+      if (due != null) props.onPick(due);
     } else return;
     e.preventDefault();
     e.stopPropagation();
@@ -100,42 +154,117 @@ export function SnoozePicker(props: {
     <div class="overlay" onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}>
       <div class="command-bar snooze" role="dialog" aria-modal="true" aria-label={props.title ?? "Snooze"}>
         <div class="head">
-          <span class="context">{props.title ?? (props.count === 1 ? "Snooze" : `Snooze ${props.count}`)}</span>
+          <strong>{props.title ?? (props.count === 1 ? "Snooze" : `Snooze ${props.count} conversations`)}</strong>
           <input
-            ref={(el) => queueMicrotask(() => el.focus())}
-            placeholder={props.placeholder ?? "Until when? tomorrow 9am, 3h, mon, dec 3"}
+            ref={(el) => ((input = el), queueMicrotask(() => el.focus()))}
+            aria-label="Until when"
+            placeholder={props.placeholder ?? "tomorrow 9am, 3h, mon, dec 28"}
             value={typed()}
             onInput={(e) => setTyped(e.currentTarget.value)}
             onKeyDown={onKeyDown}
           />
+          <button type="button" class="icon-button" aria-label="Close" title="Close (Esc)" onClick={props.onClose}>
+            <Icon name="x" size={15} />
+          </button>
         </div>
-        <ul>
-          <For
-            each={choices()}
-            fallback={<li class="none">{typed().trim() ? "Not a time Tern can read, or it has passed" : ""}</li>}
-          >
-            {(c, i) => (
-              <li
-                classList={{ active: i() === index() }}
-                onMouseEnter={() => setIndex(i())}
-                onMouseDown={() => props.onPick(c.due)}
-              >
-                <span>
-                  <Show when={!typed().trim() && i() < 9}>
-                    <kbd class="pick-key">{i() + 1}</kbd>
+        <div class="snooze-body">
+          <ul>
+            <For
+              each={choices()}
+              fallback={<li class="none">{typed().trim() ? "Not a time Tern can read, or it has passed" : ""}</li>}
+            >
+              {(c, i) => (
+                <>
+                  <Show when={!typed().trim() && mail().times.length > 0 && (i() === 0 || i() === mail().times.length)}>
+                    <li class="snooze-group">{i() === 0 ? "From this mail" : "Or"}</li>
                   </Show>
-                  {c.name}
-                </span>
-                <span class="when">{until(c.due)}</span>
-              </li>
-            )}
-          </For>
-        </ul>
-        <Show when={!typed().trim()}>
-          <p class="snooze-note">
-            {props.note ?? "It comes back unread, or sooner if someone replies. Tern has to be running."}
+                  <li
+                    classList={{ active: picked() == null && i() === index(), said: !!c.said }}
+                    onMouseMove={() => i() !== index() && lineAt(i())}
+                    onMouseDown={() => props.onPick(c.due)}
+                  >
+                    <Show when={!typed().trim() && i() < 9}>
+                      <kbd class="pick-key">{i() + 1}</kbd>
+                    </Show>
+                    <span class="name">
+                      {c.name}
+                      <Show when={c.said}>
+                        <span class="why">{c.said}</span>
+                      </Show>
+                    </span>
+                    <span class="when">{until(c.due)}</span>
+                  </li>
+                </>
+              )}
+            </For>
+          </ul>
+          <div class="calendar">
+            <div class="cal-head">
+              <strong>{monthName.format(month())}</strong>
+              <button
+                type="button"
+                class="icon-button"
+                onClick={() => setMonth(new Date(month().getFullYear(), month().getMonth() - 1, 1))}
+                aria-label="Previous month"
+                disabled={month() <= today}
+              >
+                <Icon name="chevron-left" size={15} />
+              </button>
+              <button type="button" class="icon-button" onClick={() => setMonth(new Date(month().getFullYear(), month().getMonth() + 1, 1))} aria-label="Next month">
+                <Icon name="chevron-right" size={15} />
+              </button>
+            </div>
+            <div class="cal-grid">
+              <For each={WEEK}>{(w) => <span class="wd">{w}</span>}</For>
+              <For each={monthGrid(month().getFullYear(), month().getMonth()).flat()}>
+                {(d) => {
+                  if (!d) return <span />;
+                  const k = dayKey(d);
+                  const on = () => chosen() != null && dayKey(new Date(chosen()! * 1000)) === k;
+                  const named = () => mail().day != null && dayKey(new Date(mail().day! * 1000)) === k;
+                  return (
+                    <button
+                      type="button"
+                      disabled={k < dayKey(today)}
+                      aria-pressed={on()}
+                      aria-label={`${longDay.format(d)}${named() ? ", the day in the mail" : ""}${taken().has(k) ? ", something already comes back" : ""}`}
+                      classList={{ today: k === dayKey(today), end: on(), named: named(), taken: taken().has(k) }}
+                      onClick={() => pickDay(d)}
+                      onDblClick={() => props.onPick(chosen()!)}
+                    >
+                      {d.getDate()}
+                    </button>
+                  );
+                }}
+              </For>
+            </div>
+            <Show when={taken().size || mail().day != null}>
+              <p class="cal-key">
+                <Show when={taken().size}>
+                  <span>
+                    <i class="taken" /> Something already comes back
+                  </span>
+                </Show>
+                <Show when={mail().day != null}>
+                  <span>
+                    <i class="named" /> The day in the mail
+                  </span>
+                </Show>
+              </p>
+            </Show>
+          </div>
+        </div>
+        <div class="snooze-foot">
+          <p>
+            <Show when={chosen()}>{(due) => (props.says ?? ((w: string) => `Back ${w}, or sooner if someone replies`))(said(due()))}</Show>
+            <Show when={props.note}>
+              <span>{props.note}</span>
+            </Show>
           </p>
-        </Show>
+          <button type="button" class="primary" disabled={chosen() == null} onClick={() => props.onPick(chosen()!)}>
+            {props.verb ?? "Snooze"}
+          </button>
+        </div>
       </div>
     </div>
   );

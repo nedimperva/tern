@@ -1,6 +1,7 @@
 // The words searched for, lit up in a conversation opened from the results, so the reason it was found is in view.
 // Drawn with the CSS Custom Highlight API like marks (marks.ts): the message's own markup is never touched.
 
+import { findIn } from "./find";
 import { docOf, windowOf } from "./frames";
 
 /** The words a search looks for: filters (`from:ada`), left-out words (`-paid`) and OR dropped; a quoted phrase
@@ -45,14 +46,17 @@ type Highlights = { set(name: string, h: unknown): void; delete(name: string): v
 let drawn: Range[] = [];
 let at = -1;
 
+/** No current hit in the window or frame `r` is in. */
+function unmark(r: Range) {
+  try {
+    const w = r.startContainer.ownerDocument?.defaultView as unknown as { CSS?: { highlights?: Highlights } } | null;
+    w?.CSS?.highlights?.delete("tern-hit-now");
+  } catch {}
+}
+
 /** The current hit stands out from the rest (`tern-hit-now`), in the window or frame it is in. */
 function markNow() {
-  for (const r of drawn) {
-    try {
-      const w = r.startContainer.ownerDocument?.defaultView as unknown as { CSS?: { highlights?: Highlights } } | null;
-      w?.CSS?.highlights?.delete("tern-hit-now");
-    } catch {}
-  }
+  for (const r of drawn) unmark(r);
   const now = drawn[at];
   if (!now) return;
   try {
@@ -79,45 +83,42 @@ export function jumpHit(step: 1 | -1, show: (r: Range) => void): boolean {
   return true;
 }
 
-/** Lights up `words` in every open message: a word where a word starts (search matches prefixes), a phrase as
- * written. An empty list clears them. */
-export function drawHits(words: string[]) {
-  const byWindow = new Map<Window, Range[]>();
-  const roots: Node[] = [];
-  for (const card of document.querySelectorAll<HTMLElement>(".card[data-message]")) {
-    // WebKit throws, rather than answering null, for a frame it no longer lets us into (one on its way out).
-    try {
-      const frame = card.querySelector<HTMLIFrameElement>("iframe.active") ?? card.querySelector<HTMLIFrameElement>("iframe");
-      const root = frame ? docOf(frame)?.body : card.querySelector(".body");
-      if (root) roots.push(root);
-      const w = windowOf(frame);
-      if (w) byWindow.set(w, []);
-    } catch {}
+/** Where a card's words are: its frame's body for HTML mail, else its own. Null when its message is folded, or the
+ * frame refuses (one on its way out). */
+function rootOf(card: HTMLElement): { root: Node; window: Window } | null {
+  // WebKit throws, rather than answering null, for a frame it no longer lets us into (one on its way out).
+  try {
+    const frame = card.querySelector<HTMLIFrameElement>("iframe.active") ?? card.querySelector<HTMLIFrameElement>("iframe");
+    const root = frame ? docOf(frame)?.body : card.querySelector(".body");
+    const w = frame ? windowOf(frame) : window;
+    return root && w ? { root, window: w } : null;
+  } catch {
+    return null;
   }
-  byWindow.set(window, []);
-  const pattern = matcher(words);
-  for (const root of pattern ? roots : []) {
-    try {
+}
+
+/** The matches in a message's words, in its text's order, as `find` gives them for each run of text. */
+function rangesIn(root: Node, find: (text: string) => Iterable<[number, number]>): Range[] {
+  const out: Range[] = [];
+  try {
     const doc = root.ownerDocument!;
     const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const text = n as Text;
-      if (text.parentElement?.closest("style, script")) continue;
-      for (const m of text.data.matchAll(pattern!)) {
+      if (text.parentElement?.closest("style, script, .fold")) continue;
+      for (const [from, to] of find(text.data)) {
         const range = doc.createRange();
-        range.setStart(text, m.index);
-        range.setEnd(text, m.index + m[0].length);
-        byWindow.get(doc.defaultView!)?.push(range);
+        range.setStart(text, from);
+        range.setEnd(text, to);
+        out.push(range);
       }
     }
-    } catch {}
-  }
-  // Reading order: the frames come in the conversation's order, and each one's ranges in its text's order.
-  const next = [...byWindow.values()].flat();
-  // Drawn again for the same words (a frame loaded, a message opened): the step keeps its place if it can.
-  at = drawn.length && next.length === drawn.length ? at : -1;
-  drawn = next;
-  markNow();
+  } catch {}
+  return out;
+}
+
+/** Draws the ranges of each window as `tern-hit`, and clears the windows that have none. */
+function paint(byWindow: Map<Window, Range[]>) {
   for (const [w, ranges] of byWindow) {
     // A mail's frame on its way out (the conversation closing) refuses access and throws; thrown here, in the
     // middle of an update, it stopped the window drawing the next conversation. It needs no clearing anyway.
@@ -129,4 +130,52 @@ export function drawHits(words: string[]) {
       else reg.delete("tern-hit");
     } catch {}
   }
+}
+
+const cards = () => document.querySelectorAll<HTMLElement>(".card[data-message]");
+
+/** Lights up `words` in every open message: a word where a word starts (search matches prefixes), a phrase as
+ * written. An empty list clears them. */
+export function drawHits(words: string[]) {
+  const pattern = matcher(words);
+  // Reading order: the frames come in the conversation's order, and each one's ranges in its text's order.
+  const byWindow = new Map<Window, Range[]>([[window, []]]);
+  const next: Range[] = [];
+  for (const card of cards()) {
+    const at = rootOf(card);
+    if (!at) continue;
+    const ranges = pattern ? rangesIn(at.root, (t) => [...t.matchAll(pattern)].map((m) => [m.index, m.index + m[0].length])) : [];
+    byWindow.set(at.window, [...(byWindow.get(at.window) ?? []), ...ranges]);
+    next.push(...ranges);
+  }
+  // Drawn again for the same words (a frame loaded, a message opened): the step keeps its place if it can.
+  at = drawn.length && next.length === drawn.length ? at : -1;
+  drawn = next;
+  markNow();
+  paint(byWindow);
+}
+
+/** Lights up what find looks for (src/find.ts) in every open message and says where, by message id: only what can
+ * be seen, so nothing inside a folded quote. */
+export function drawFound(query: string): Map<number, Range[]> {
+  const byWindow = new Map<Window, Range[]>([[window, []]]);
+  const out = new Map<number, Range[]>();
+  for (const card of cards()) {
+    const at = rootOf(card);
+    if (!at) continue;
+    const ranges = query.trim() ? rangesIn(at.root, (t) => findIn(t, query)).filter((r) => r.getClientRects().length > 0) : [];
+    byWindow.set(at.window, [...(byWindow.get(at.window) ?? []), ...ranges]);
+    out.set(Number(card.dataset.message), ranges);
+  }
+  if (!query.trim()) markFound(null);
+  paint(byWindow);
+  return out;
+}
+
+/** The match find is on stands out from the rest. */
+export function markFound(range: Range | null) {
+  if (drawn[at]) unmark(drawn[at]);
+  drawn = range ? [range] : [];
+  at = range ? 0 : -1;
+  markNow();
 }

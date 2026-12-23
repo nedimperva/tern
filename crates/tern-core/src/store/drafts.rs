@@ -636,7 +636,7 @@ impl Store {
                     m.body_state = 'full' OR b.message_id IS NOT NULL, m.parts,
                     (SELECT d.id FROM drafts d WHERE d.account_id = m.account_id AND d.message_id = m.message_id
                        AND d.discarded_at IS NULL AND d.sent_at IS NULL),
-                    m.list_unsubscribe, m.unsubscribe_post
+                    m.list_unsubscribe, m.unsubscribe_post, b.invite
              FROM messages m LEFT JOIN bodies b ON b.message_id = m.id
              WHERE m.account_id = (SELECT account_id FROM messages WHERE id = ?1)
                AND m.thread_id = (SELECT thread_id FROM messages WHERE id = ?1)
@@ -659,6 +659,7 @@ impl Store {
                             .and_then(crate::unsubscribe::one_click_url)
                             .is_some(),
                     list_unsubscribe: r.get(19)?,
+                    invite: r.get(21)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -681,6 +682,7 @@ impl Store {
                         existing.body_html = m.body_html.or(existing.body_html.take());
                         existing.body_loaded |= m.body_loaded;
                     }
+                    existing.invite = existing.invite.take().or(m.invite);
                     if existing.attachments.is_empty() && !m.attachments.is_empty() {
                         existing.attachments = m.attachments;
                     }

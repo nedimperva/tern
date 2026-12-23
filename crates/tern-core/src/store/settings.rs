@@ -2,6 +2,14 @@
 
 use super::*;
 
+/// What is newer than this counts as today's work on the morning screen; older waits in one block of its own.
+const TODAYS_WORK: i64 = 14 * 86_400;
+/// Older conversations are counted up to here.
+const MAX_OLDER: i64 = 2000;
+/// Message `m` is the newest in its conversation.
+pub(super) const LAST_WORD: &str = "m.id = (SELECT x.id FROM messages x WHERE x.account_id = m.account_id
+                                   AND x.thread_id = m.thread_id ORDER BY x.date DESC, x.id DESC LIMIT 1)";
+
 impl Store {
     // MARK: Settings
 
@@ -28,24 +36,24 @@ impl Store {
     }
 
     /// What the start of the day shows: how many conversations got mail since `since` (when the person was last
-    /// here), the ones that need them (Important, the newest message someone else's, waiting longest first), the
-    /// snoozed ones that came back since then, follow-ups still without an answer, and how many of the new are in
-    /// Other. All from this computer.
-    pub fn day_start(&self, since: i64) -> Result<DayStart> {
+    /// here), the ones that need them (Important, the newest message someone else's, from the last two weeks, newest
+    /// first), how many older ones wait besides (after `let_go`, where the person last let them go), the snoozed ones
+    /// that came back since then, follow-ups still without an answer, and how many of the new are in Other. All from
+    /// this computer.
+    pub fn day_start(&self, since: i64, let_go: i64, now: i64) -> Result<DayStart> {
         /// The tide's To read column shows this many at most.
         const TO_READ: usize = 6;
+        let recent = now - TODAYS_WORK;
+        let older = self.older_need(let_go, now)?;
         let conn = self.reader();
         let (important, imp_value) = target_filter(&ListTarget::Role(IMPORTANT.into()), 1);
         let need: Vec<MessageRow> = conn
             .prepare(&format!(
                 "SELECT {ROW} FROM messages m JOIN accounts a ON a.id = m.account_id
-                 WHERE {important}
-                   AND m.id = (SELECT x.id FROM messages x WHERE x.account_id = m.account_id
-                                 AND x.thread_id = m.thread_id ORDER BY x.date DESC, x.id DESC LIMIT 1)
-                   AND NOT {MINE_M}
-                 ORDER BY m.date, m.id LIMIT 200"
+                 WHERE {important} AND m.date >= ?2 AND {LAST_WORD} AND NOT {MINE_M}
+                 ORDER BY m.date DESC, m.id DESC LIMIT 200"
             ))?
-            .query_map([imp_value], row)?
+            .query_map(params![imp_value, recent], row)?
             .collect::<rusqlite::Result<_>>()?;
         let back: Vec<MessageRow> = conn
             .prepare(&format!(
@@ -116,11 +124,44 @@ impl Store {
             since,
             new_since,
             need_you: conversations(&conn, need)?,
+            older,
             back: conversations(&conn, back)?,
             waiting: conversations(&conn, waiting)?,
             rest,
             to_read,
         })
+    }
+
+    /// The conversations that would need the person but are older than two weeks and newer than `let_go`: how many,
+    /// and from when to when. Counted up to `MAX_OLDER`, so a huge inbox does not hold the morning up.
+    fn older_need(&self, let_go: i64, now: i64) -> Result<Older> {
+        let conn = self.reader();
+        let (important, value) = target_filter(&ListTarget::Role(IMPORTANT.into()), 1);
+        Ok(conn.query_row(
+            &format!(
+                "SELECT count(*), COALESCE(min(date), 0), COALESCE(max(date), 0) FROM (
+                     SELECT m.date FROM messages m JOIN accounts a ON a.id = m.account_id
+                     WHERE {important} AND m.date > ?2 AND m.date < ?3 AND {LAST_WORD} AND NOT {MINE_M}
+                     ORDER BY m.date DESC LIMIT {MAX_OLDER})"
+            ),
+            params![value, let_go, now - TODAYS_WORK],
+            |r| Ok(Older { count: r.get(0)?, from: r.get(1)?, to: r.get(2)? }),
+        )?)
+    }
+
+    /// The older conversations `day_start` counts, newest first, for looking through them one at a time.
+    pub fn older_rows(&self, let_go: i64, now: i64) -> Result<Vec<ThreadRow>> {
+        let conn = self.reader();
+        let (important, value) = target_filter(&ListTarget::Role(IMPORTANT.into()), 1);
+        let rows: Vec<MessageRow> = conn
+            .prepare(&format!(
+                "SELECT {ROW} FROM messages m JOIN accounts a ON a.id = m.account_id
+                 WHERE {important} AND m.date > ?2 AND m.date < ?3 AND {LAST_WORD} AND NOT {MINE_M}
+                 ORDER BY m.date DESC, m.id DESC LIMIT 200"
+            ))?
+            .query_map(params![value, let_go, now - TODAYS_WORK], row)?
+            .collect::<rusqlite::Result<_>>()?;
+        conversations(&conn, rows)
     }
 
     /// When each message from someone else arrived since `since` (Unix seconds), wherever it is now: the tide

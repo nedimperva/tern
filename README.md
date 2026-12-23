@@ -258,12 +258,16 @@ These follow Gmail's shortcuts. `Ctrl K` opens the command bar and `?` lists eve
 | `Ctrl U` | unsubscribe from a list |
 | `y` / `Shift O` / `Shift X` | in New people: let them in / send to Other / block |
 | `Ctrl Enter` | send |
+| `Ctrl +` / `Ctrl -` / `Ctrl 0` | larger text / smaller / its own size |
 | `;` | insert a snippet while writing (`;shortcut` then `Space`) |
 | `/` | search |
+| `Ctrl F` | find in the open conversation |
 | `g i` | Inbox (Important) |
 | `g h` | Snoozed |
 | `g n` | New people |
 | `g r` | Read later |
+| `g w` | Waiting: what you asked and nobody has answered |
+| `g c` | Coming up: the days ahead your mail names |
 | `g o` | the morning screen |
 | `g ;` | edit snippets |
 | `Ctrl Q` | quit (closing the window keeps Tern in the tray) |

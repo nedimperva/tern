@@ -6,6 +6,7 @@ import { createStore, reconcile } from "solid-js/store";
 import type {
   Account,
   Folder,
+  MessageRow,
   OutboxProblem,
   OutboxWaiting,
   Signature,
@@ -149,15 +150,19 @@ const replyFocused = () => !!document.activeElement?.closest(".inline-reply, .ai
 /** Something is over the list and takes the keys. */
 export const dialog = () =>
   screen() || deck() !== null || reviewing() || palette() || sheet() || settingsOpen() !== null || (compose() !== null && !composeMin() && (!compose()!.inline || replyFocused())) || setup() || rail() || snoozing() !== null || labeling() !== null ||
-  viewing() !== null || askingMail() || filesOpen() || paperOpen() || eml() !== null;
+  viewing() !== null || askingMail() || toolScreen() !== null || eml() !== null || ruleFor() !== null;
 export const searching = () => query().trim() !== "";
-/** All files (`g f`, idea 108) or Paper trail (`g $`, idea 115): a screen in the place of the list and the open
+/** All files (`g f`, idea 108), Paper trail (`g $`, idea 115), Waiting (`g w`) or Coming up (`g c`): a screen in the place of the list and the open
  * mail, which stay as they were behind it. One at a time. */
-export const [toolScreen, setToolScreen] = createSignal<"files" | "paper" | null>(null);
+export const [toolScreen, setToolScreen] = createSignal<"files" | "paper" | "waiting" | "coming" | null>(null);
 export const filesOpen = () => toolScreen() === "files";
 export const paperOpen = () => toolScreen() === "paper";
 export const setFilesOpen = (on: boolean) => setToolScreen(on ? "files" : null);
 export const setPaperOpen = (on: boolean) => setToolScreen(on ? "paper" : null);
+/** Counts changes to the mail, for the screens that read more than the list (Waiting, Coming up). */
+export const [mailTick, setMailTick] = createSignal(0);
+/** "From now on" is open, starting from this mail. */
+export const [ruleFor, setRuleFor] = createSignal<MessageRow | null>(null);
 /** A `.eml` file being shown (idea 132), by path. */
 export const [eml, setEml] = createSignal<string | null>(null);
 /** Ask your mail is open (`A`, package 17 F). */

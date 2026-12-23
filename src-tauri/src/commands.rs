@@ -285,6 +285,12 @@ pub async fn search(
     state.store.search(&query, before, limit).map_err(text)
 }
 
+/// The best matches of a search, and the person, label and files among them; asked for once its results are shown.
+#[tauri::command]
+pub async fn search_best(state: State<'_, AppState>, query: String) -> Reply<tern_core::SearchBest> {
+    state.store.search_best(&query).map_err(text)
+}
+
 /// These messages as rows, where they are now: Recently done and All files open mail from them.
 #[tauri::command]
 pub async fn message_rows(state: State<'_, AppState>, ids: Vec<i64>) -> Reply<Vec<MessageRow>> {
@@ -958,6 +964,122 @@ pub async fn paper_candidates(
     blocking(move || store.paper_candidates(since)).await
 }
 
+#[tauri::command]
+pub async fn rules(state: State<'_, AppState>) -> Reply<Vec<tern_core::Rule>> {
+    state.store.rules().map_err(text)
+}
+
+/// What a rule would have caught in the last year, before it is turned on.
+#[tauri::command]
+pub async fn try_rule(state: State<'_, AppState>, rule: tern_core::Rule) -> Reply<tern_core::RuleCatch> {
+    let store = state.store.clone();
+    blocking(move || store.try_rule(&rule, tern_core::store::now())).await
+}
+
+/// Turns a rule on, and does the same to the mail in `ids` now. Returns its id and what undoes the second part.
+#[tauri::command]
+pub async fn add_rule(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    rule: tern_core::Rule,
+    ids: Vec<i64>,
+) -> Reply<(i64, Applied)> {
+    let id = state.store.add_rule(&rule, tern_core::store::now()).map_err(text)?;
+    let applied = match state.store.apply_rule(&rule, &ids, UNDO_SECONDS) {
+        Ok(applied) => applied,
+        // Nothing half done: a rule that cannot act on today's mail could not act on tomorrow's.
+        Err(e) => {
+            state.store.remove_rule(id).map_err(text)?;
+            return Err(text(e));
+        }
+    };
+    for account in &applied.accounts {
+        state.wake(*account);
+    }
+    let _ = app.emit("mail-changed", ());
+    Ok((id, applied))
+}
+
+#[tauri::command]
+pub async fn remove_rule(state: State<'_, AppState>, id: i64) -> Reply<()> {
+    state.store.remove_rule(id).map_err(text)
+}
+
+/// The calendar part of a mail synced before Tern kept it: read from its source on the server, when the person asks
+/// to see the invitation (like the first open of an attachment), then kept.
+#[tauri::command]
+pub async fn read_invite(state: State<'_, AppState>, id: i64) -> Reply<Option<String>> {
+    let (account_id, at, _) =
+        state.store.attachment_source(id).map_err(text)?.ok_or("This message is not on the server yet")?;
+    let account = account_of(&state.store, account_id)?;
+    let raw = sync::download(&account.config, &crate::login(&account), &at).await.map_err(text)?;
+    let invite = mime::invite_of(&raw);
+    if let Some(invite) = &invite {
+        state.store.set_invite(id, invite).map_err(text)?;
+    }
+    Ok(invite)
+}
+
+/// Opens an invitation in the calendar app the system has for .ics files.
+#[tauri::command]
+pub async fn open_invite(app: AppHandle, state: State<'_, AppState>, id: i64) -> Reply<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let thread = state.store.thread(id).map_err(text)?;
+    let invite =
+        thread.into_iter().find(|m| m.row.id == id).and_then(|m| m.invite).ok_or("No invitation here")?;
+    let folder = crate::cache::received(&app)?.join("invites");
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let path = folder.join(format!("{id}.ics"));
+    std::fs::write(&path, invite).map_err(|e| e.to_string())?;
+    app.opener().open_path(path.display().to_string(), None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn invite_answers(state: State<'_, AppState>) -> Reply<Vec<tern_core::InviteAnswer>> {
+    state.store.invite_answers().map_err(text)
+}
+
+/// Notes what the person answered. The answer itself goes out as a mail, through the outbox.
+#[tauri::command]
+pub async fn set_invite_answer(
+    state: State<'_, AppState>,
+    account_id: i64,
+    uid: String,
+    answer: Option<String>,
+) -> Reply<()> {
+    state.store.set_invite_answer(account_id, &uid, answer.as_deref()).map_err(text)
+}
+
+/// Conversations the person wrote last in, for the Waiting screen.
+#[tauri::command]
+pub async fn waiting_candidates(
+    state: State<'_, AppState>,
+    since: i64,
+) -> Reply<Vec<tern_core::WaitingMail>> {
+    let store = state.store.clone();
+    blocking(move || store.waiting_candidates(since)).await
+}
+
+/// Reminds at `due` if nobody answers the conversation of this message; None takes the reminder off.
+#[tauri::command]
+pub async fn set_follow_up(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+    due: Option<i64>,
+) -> Reply<()> {
+    state.store.set_follow_up(id, due).map_err(text)?;
+    let _ = app.emit("mail-changed", ());
+    Ok(())
+}
+
+/// Recent mail from people, for the Coming up screen.
+#[tauri::command]
+pub async fn ahead_candidates(state: State<'_, AppState>, since: i64) -> Reply<Vec<tern_core::AheadMail>> {
+    let store = state.store.clone();
+    blocking(move || store.ahead_candidates(since)).await
+}
+
 /// Saves text the window made (Paper trail's CSV) where the person picks. False when they cancel.
 #[tauri::command]
 pub async fn save_text(app: AppHandle, title: String, name: String, text: String) -> Reply<bool> {
@@ -1465,29 +1587,26 @@ pub async fn import_mbox(
 const BACKUP_LIMIT: u64 = 5_000_000;
 
 /// Saves the window's export where the person picks. False if they cancelled. With a passphrase the secrets the
-/// person ticked go in too, read here from the keyring: the accounts with their passwords or Google sign-ins, the
-/// AI keys, the Todoist token. Then the file is sealed (`tern_core::backup`).
+/// person ticked go in too, read here from the keyring: the accounts picked with their passwords or Google sign-ins,
+/// the AI keys picked, the Todoist token. Then the file is sealed (`tern_core::backup`).
 #[tauri::command]
 pub async fn export_settings(
     app: AppHandle,
     state: State<'_, AppState>,
     contents: String,
     passphrase: Option<String>,
-    secrets: Option<tern_core::backup::SecretParts>,
+    secrets: Option<tern_core::backup::SecretPicks>,
 ) -> Reply<bool> {
     use tauri_plugin_dialog::DialogExt;
     // Sealed before the dialog opens, so a short passphrase is said before a file is picked.
     let contents = match passphrase {
         None => contents,
         Some(passphrase) => {
-            let parts = secrets.unwrap_or(tern_core::backup::SecretParts {
-                accounts: true,
-                ai_keys: true,
-                todoist: true,
-            });
+            let picks = secrets.unwrap_or_default();
             let settings = serde_json::from_str(&contents).map_err(|e| e.to_string())?;
             let sealed = tokio::task::spawn_blocking({
-                let accounts = if parts.accounts { state.store.accounts().map_err(text)? } else { vec![] };
+                let mut accounts = state.store.accounts().map_err(text)?;
+                accounts.retain(|a| picks.account(&a.config.email));
                 move || {
                     let accounts = accounts
                         .into_iter()
@@ -1497,19 +1616,16 @@ pub async fn export_settings(
                             config: a.config,
                         })
                         .collect();
-                    let ai_keys = if parts.ai_keys {
-                        Provider::ALL
-                            .into_iter()
-                            .filter_map(|provider| {
-                                providers::saved_key(provider)
-                                    .map(|key| tern_core::backup::AiKey { provider, key })
-                            })
-                            .collect()
-                    } else {
-                        vec![]
-                    };
+                    let ai_keys = Provider::ALL
+                        .into_iter()
+                        .filter(|p| picks.ai_keys.contains(p))
+                        .filter_map(|provider| {
+                            providers::saved_key(provider)
+                                .map(|key| tern_core::backup::AiKey { provider, key })
+                        })
+                        .collect();
                     let todoist =
-                        if parts.todoist { secrets::password(tern_core::todoist::KEY).ok() } else { None };
+                        if picks.todoist { secrets::password(tern_core::todoist::KEY).ok() } else { None };
                     let sealed = tern_core::backup::Contents { settings, accounts, ai_keys, todoist };
                     tern_core::backup::seal(&sealed, &passphrase)
                 }
@@ -1998,8 +2114,14 @@ pub async fn sender_logo(app: AppHandle, addr: String) -> Reply<Option<String>> 
 /// The start of the day: what came in since `since` (Unix seconds, when the person was last here) and what needs
 /// them. Read from the store only.
 #[tauri::command]
-pub async fn day_start(state: State<'_, AppState>, since: i64) -> Reply<tern_core::DayStart> {
-    state.store.day_start(since).map_err(text)
+pub async fn day_start(state: State<'_, AppState>, since: i64, let_go: i64) -> Reply<tern_core::DayStart> {
+    state.store.day_start(since, let_go, tern_core::store::now()).map_err(text)
+}
+
+/// The older conversations the morning screen folds into one block, to look through one at a time.
+#[tauri::command]
+pub async fn older_need(state: State<'_, AppState>, let_go: i64) -> Reply<Vec<ThreadRow>> {
+    state.store.older_rows(let_go, tern_core::store::now()).map_err(text)
 }
 
 /// When the mail from others since `since` arrived, for the tide report.
