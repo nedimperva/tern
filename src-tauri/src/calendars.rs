@@ -39,6 +39,8 @@ fn provider() -> Option<tern_core::oauth::Provider> {
 /// Reads every connected account's calendars, those read less than `stale` seconds ago left out, and tells the window
 /// if anything changed. Returns what went wrong, if everything else did not.
 async fn read_all(app: &AppHandle, stale: i64) -> anyhow::Result<()> {
+    // A build without a Google client cannot refresh a sign-in; what another build read stays as it is.
+    let Some(google_client) = provider() else { return Ok(()) };
     let store = app.state::<AppState>().store.clone();
     let reading = app.state::<Reading>();
     let _one = reading.one.lock().await;
@@ -50,7 +52,7 @@ async fn read_all(app: &AppHandle, stale: i64) -> anyhow::Result<()> {
         {
             continue;
         }
-        let login = Login::keychain(&calendar::keyring_name(&account.email), provider());
+        let login = Login::keychain(&calendar::keyring_name(&account.email), Some(google_client.clone()));
         match calendar::refresh(&store, &google, &account.email, &login).await {
             Ok(new) => changed |= new,
             Err(e) => {

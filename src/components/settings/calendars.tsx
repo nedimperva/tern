@@ -9,6 +9,8 @@ import { ago, clock } from "../../times";
 import { Icon } from "../Icon";
 import { Chip, Group, Preview, Row, Switch } from "./shared";
 
+const HOW = "https://github.com/nedimperva/tern/blob/main/docs/gmail.md#1-create-the-client";
+
 export function CalendarSettings() {
   /** This build has a Google client to sign in with; null until known. */
   const [google, setGoogle] = createSignal<boolean | null>(null);
@@ -77,7 +79,7 @@ export function CalendarSettings() {
             help={
               <>
                 It needs a Google client of its own, the same one that signs in to Gmail.{" "}
-                <button type="button" class="link" onClick={() => void api.openUrl("https://github.com/nedimperva/tern/blob/main/docs/gmail.md#google-calendar")}>
+                <button type="button" class="link" onClick={() => void api.openUrl(HOW)}>
                   How to add one
                 </button>
               </>
@@ -101,9 +103,18 @@ export function CalendarSettings() {
                 <Row title="Not being read" help={why()}>
                   <span class="value-action">
                     <Chip tone="warn">Stopped</Chip>
-                    <button type="button" class="primary" disabled={!!busy()} onClick={() => void connect(a.email)}>
-                      {busy() === "connect" ? "Waiting for the browser…" : "Sign in again"}
-                    </button>
+                    <Show
+                      when={a.signInAgain}
+                      fallback={
+                        <button type="button" onClick={() => void api.openUrl(HOW)}>
+                          How to turn it on
+                        </button>
+                      }
+                    >
+                      <button type="button" class="primary" disabled={!!busy()} onClick={() => void connect(a.email)}>
+                        {busy() === "connect" ? "Waiting for the browser…" : "Sign in again"}
+                      </button>
+                    </Show>
                   </span>
                 </Row>
               )}

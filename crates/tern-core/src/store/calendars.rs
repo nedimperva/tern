@@ -2,7 +2,7 @@
 //! Only ever a copy of what Google has: nothing here goes back to it.
 
 use super::*;
-use crate::calendar::{Calendar, CalendarAccount, Event, ShownEvent};
+use crate::calendar::{Calendar, CalendarAccount, Event, Refused, ShownEvent};
 
 impl Store {
     /// The Google accounts whose calendars are read, with every calendar of each.
@@ -11,10 +11,12 @@ impl Store {
         let mut accounts: Vec<CalendarAccount> = conn
             .prepare("SELECT email, read_at, problem FROM calendar_accounts ORDER BY rowid")?
             .query_map([], |r| {
+                let problem: Option<String> = r.get(2)?;
                 Ok(CalendarAccount {
                     email: r.get(0)?,
                     read_at: r.get(1)?,
-                    problem: r.get(2)?,
+                    sign_in_again: problem.as_ref().is_some_and(|p| *p != Refused::ApiOff.to_string()),
+                    problem,
                     calendars: Vec::new(),
                 })
             })?

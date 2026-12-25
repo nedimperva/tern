@@ -18,6 +18,6 @@ describe("callName", () => {
   });
   it("believes the address over a name that spells a company", () => {
     expect(callName("Anna Bank", "anna.bank@x.com")).toBe("Anna");
-    expect(callName("Nedim Lights", "nedim@nedimlights.example")).toBe("Nedim");
+    expect(callName("Marta Lights", "marta@martalights.example")).toBe("Marta");
   });
 });

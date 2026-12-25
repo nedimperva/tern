@@ -237,8 +237,9 @@ export type PersonFacts = {
 };
 /** A calendar of a Google account; `shown` once it is ticked in Settings → Calendars. */
 export type Calendar = { id: string; name: string; colour: string; shown: boolean };
-/** `readAt`: when it was last read, in seconds; `problem`: why it can't be read any more, in words. */
-export type CalendarAccount = { email: string; readAt: number | null; problem: string | null; calendars: Calendar[] };
+/** `readAt`: when it was last read, in seconds; `problem`: why it can't be read any more, in words, and whether signing
+ * in again helps. */
+export type CalendarAccount = { email: string; readAt: number | null; problem: string | null; signInAgain: boolean; calendars: Calendar[] };
 /** An event on a ticked calendar. An all-day one runs from midnight in UTC to the midnight after its last day. */
 export type CalendarEvent = {
   id: string;
@@ -1345,6 +1346,7 @@ function fake(): Api {
     email: account.email,
     readAt: now - 180,
     problem: null,
+    signInAgain: false,
     calendars: [
       { id: account.email, name: "Work", colour: "#3f51b5", shown: true },
       { id: "family", name: "Family", colour: "#0b8043", shown: true },

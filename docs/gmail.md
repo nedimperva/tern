@@ -28,6 +28,28 @@ again**.
 Tern asks Google for the `https://mail.google.com/` scope, the only one IMAP and SMTP accept, plus your address
 (`openid`, `email`). It does not use the Gmail API.
 
+## Google Calendar
+
+Tern can show what is on your Google calendars wherever it says what is ahead: in Coming up, the morning screen, beside
+an invitation, and as you pick a day to snooze to. It works with any mail account, also one that isn't Gmail.
+
+1. **Settings → Calendars → Connect.** Google opens in your browser and asks for two things: to see which calendars
+   you have, and to see the events on them. Leave both ticked.
+2. Turn on the calendars you want. At first it is the ones ticked in Google Calendar itself.
+
+It is read only: Tern never adds, moves or answers anything in your calendar. An invitation is still answered by mail,
+to whoever sent it. The permission is its own (`calendar.calendarlist.readonly`
+and `calendar.events.readonly`), kept apart from Gmail's in the keyring. Tern reads the ticked calendars every ten
+minutes, from today to a bit over a year ahead: the name, the times, the place, the link and your own answer, not the
+description or the other guests. Turning a calendar off, or **Disconnect**, forgets its events here.
+
+To take the permission back on Google's side too, use
+[your Google account's connections](https://myaccount.google.com/connections). That page lists Tern once, so it also
+ends "Continue with Google" for your mail.
+
+A build you made yourself needs the Calendar API turned on in your Google Cloud project; see
+[step 1](#1-create-the-client) below.
+
 ## App password
 
 1. Turn on [2-Step Verification](https://myaccount.google.com/signinoptions/twosv) for the Google account.
@@ -50,12 +72,15 @@ In the [Google Cloud console](https://console.cloud.google.com/):
 
 1. **Create a project**, for example `tern-mail`.
 2. **APIs & Services → Library**: enable the **Gmail API**. Tern doesn't call it, but this makes Gmail's scopes
-   show up in the scope list.
+   show up in the scope list. Enable the **Google Calendar API** too, for Settings → Calendars; Tern does call that
+   one.
 3. **Google Auth Platform → Branding**: give the app a name (for example `Tern`) and your support email.
 4. **Audience**: choose **External**. Leave it in **Testing** for now and add each Google account that will sign in
    under **Test users**.
 5. **Data access → Add or remove scopes**: add `https://mail.google.com/`. Google lists it as restricted, which
-   only matters if you publish (see the publishing status table below).
+   only matters if you publish (see the publishing status table below). For calendars add
+   `https://www.googleapis.com/auth/calendar.calendarlist.readonly` and
+   `https://www.googleapis.com/auth/calendar.events.readonly`.
 6. **Clients → Create client**: type **Desktop app**, any name. Download the JSON file.
 
 A desktop client has no redirect URLs to set. Tern listens on `127.0.0.1` on a free port for the one redirect and
@@ -117,5 +142,10 @@ them counts towards the 100 accounts, and in **Testing** each must be on your te
 - **Signed in, but Gmail refused it.** Workspace admins can turn off IMAP or third-party app access for their
   domain. Ask the admin, or use an app password if that's allowed.
 - **Asked to sign in again every week.** The project is still in Testing. See the publishing status table above.
+- **"The Google Calendar API is off in the Google Cloud project".** Enable it under **APIs & Services → Library →
+  Google Calendar API**, in the project whose client the build uses, wait a minute, then **Read again** in Settings →
+  Calendars.
+- **"Google did not let Tern read the calendars".** A box was left unticked on Google's page, or your Workspace admin
+  doesn't allow it. Connect again and leave both ticked.
 - **No "Continue with Google" button.** The build has no Google client. See
   [Building Tern with Google sign-in](#building-tern-with-google-sign-in).

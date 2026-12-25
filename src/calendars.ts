@@ -63,16 +63,28 @@ const alike = (a: string, b: string) => {
   const words = wordsOf(a);
   return [...wordsOf(b)].some((w) => words.has(w));
 };
-const sameDay = (a: number, b: number) => dayKey(new Date(a * 1000)) === dayKey(new Date(b * 1000));
-const sameTime = (a: Coming, b: Coming) => (a.allDay || b.allDay ? sameDay(a.at, b.at) : Math.abs(a.at - b.at) < 60);
+/** The events under what `of` says of each; one it says nothing of is in no group. */
+function groups(events: Coming[], of: (e: Coming) => string | undefined): Map<string, Coming[]> {
+  const out = new Map<string, Coming[]>();
+  for (const e of events) {
+    const key = of(e);
+    if (!key) continue;
+    const list = out.get(key);
+    if (list) list.push(e);
+    else out.set(key, [e]);
+  }
+  return out;
+}
+const dayOf = (c: Coming) => dayKey(new Date(c.at * 1000));
+const sameTime = (a: Coming, b: Coming) => (a.allDay || b.allDay ? dayOf(a) === dayOf(b) : Math.abs(a.at - b.at) < 60);
 
 /** The days of the mail and the calendars as one list. Where both name the same thing the mail's line stays, as it
  * has the sentence, the answer buttons and what is owed; it takes the calendar's colour, and its hours if the mail
  * named only the day. `readAt`: when the calendars were last read. */
 export function withCalendars(mail: Coming[], events: Coming[], readAt: number): Coming[] {
   const left = new Set(events);
-  const byUid = new Map<string, Coming[]>();
-  for (const e of events) if (e.calendar?.uid) byUid.set(e.calendar.uid, [...(byUid.get(e.calendar.uid) ?? []), e]);
+  const byUid = groups(events, (e) => e.calendar?.uid);
+  const byDay = groups(events, dayOf);
   const out: Coming[] = [];
   for (const c of mail) {
     const file = c.invite?.file;
@@ -84,7 +96,7 @@ export function withCalendars(mail: Coming[], events: Coming[], readAt: number):
       if (!twin && (c.row?.date ?? 0) < readAt) continue;
       if (!twin && !file!.repeats) for (const e of same) left.delete(e);
     } else if (c.kind === "plan" || c.kind === "booking") {
-      twin = [...left].find((e) => sameTime(c, e) && alike(c.what, e.what));
+      twin = byDay.get(dayOf(c))?.find((e) => left.has(e) && sameTime(c, e) && alike(c.what, e.what));
     }
     if (!twin) {
       out.push(c);
@@ -100,9 +112,11 @@ export function withCalendars(mail: Coming[], events: Coming[], readAt: number):
 /** The events that are on most days, by their own id: a standup, a lunch break. Next week they still say something;
  * after that they would only stand between the days worth seeing. */
 export function mostDays(list: Coming[]): Set<string> {
-  const times = new Map<string, number[]>();
-  for (const c of list) if (c.kind === "event" && c.calendar?.uid) times.set(c.calendar.uid, [...(times.get(c.calendar.uid) ?? []), c.at]);
-  return new Set([...times].filter(([, at]) => at.length > 3 && (Math.max(...at) - Math.min(...at)) / (at.length - 1) < 3 * 86_400).map(([uid]) => uid));
+  const often = [...groups(list, (c) => (c.kind === "event" ? c.calendar?.uid : undefined))].filter(([, on]) => {
+    const at = on.map((c) => c.at);
+    return at.length > 3 && (Math.max(...at) - Math.min(...at)) / (at.length - 1) < 3 * 86_400;
+  });
+  return new Set(often.map(([uid]) => uid));
 }
 
 /** Whether `c` is on that day, also in the middle of one that lasts several. */

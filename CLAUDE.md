@@ -52,6 +52,12 @@ decisions that aren't visible from the code.
   (`store/rules.rs`, schema v39), answering invitations (`src/invite.ts`, schema v40), columns that drag (`src/panes.ts`),
   a row menu and dragging rows (`src/app/rowMenu.ts`, `drag.ts`), text size. `src/browserKeys.ts` lists the web view's
   own keys Tern blocks in released builds: a key bound there never reaches Tern, and a dev build does not show it.
+  Polish of 2.8 (2026-12-25, branch `claude/project-thread-p08aa5`, canvas "Tern 2.8: polish what is there", ideas 143 to
+  187): what the mail asks and by when is read once (`src/app/ahead.ts`, `src/needs.ts`, `src/app/settled.ts`), and every
+  screen says the same; the palette finds people first (`src/palette.ts`, `src/app/finding.ts`); one screen head
+  (`ScreenHead.tsx`); times only through `src/times.ts`. A refused certificate is its own state (`certificate.rs`).
+  Google Calendar, read only (package 09's Decisions): `crates/tern-core/src/calendar.rs`, `store/calendars.rs` (schema
+  v41), `src-tauri/src/calendars.rs`, `src/calendars.ts`; `#calendar` starts the browser build with some.
   Send as (2026-10-31, schema v30): an account's aliases (`account_aliases`, `AccountConfig::aliases`) go out
   through its own SMTP sign-in; `Draft::from` picks one, replies start from the alias the mail went to. SQL that
   asks "did the person send this?" uses `MINE_M`, never `a.email` alone.
@@ -106,7 +112,7 @@ policy review. No implementation or real-provider acceptance was completed by th
   rows. Don't add code paths that talk to the server directly from a UI command (except `check_login`, and
   `sync::download` for the first open of a received attachment, of a message's inline `cid:` images, for an
   invitation in mail downloaded before v40 (`read_invite`), or for Show original, and `sync::search_server` for
-  Search the server: reads, each on its own connection).
+  Search the server: reads, each on its own connection). Calendars are only ever read, by their own loop.
   Failed work retries with backoff and stops after 5 tries, or at once on a permanent refusal (SMTP 5xx); it then
   waits in `outbox_problems` for retry or discard (discard reverts like undo). It is never dropped on its own, and a
   failure never stops the rest of the pass; only a lost connection does.

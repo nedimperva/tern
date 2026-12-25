@@ -11,7 +11,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::oauth::Revoked;
-use crate::secrets::{Credential, Login};
+use crate::secrets::{self, Credential, Login};
 use crate::Store;
 
 /// What Tern asks Google for: the names of the calendars and what is on them, both read only, and the address that
@@ -53,6 +53,8 @@ pub struct CalendarAccount {
     pub read_at: Option<i64>,
     /// Why they can't be read any more, in words for the person. Being offline is not one.
     pub problem: Option<String>,
+    /// Whether signing in again is what helps; else only trying again, once it is put right elsewhere.
+    pub sign_in_again: bool,
     pub calendars: Vec<Calendar>,
 }
 
@@ -109,7 +111,7 @@ impl std::fmt::Display for Refused {
             Refused::SignIn => "Google no longer accepts the calendar sign-in. Sign in again",
             Refused::ApiOff => {
                 "The Google Calendar API is off in the Google Cloud project this Tern was built with. Turn it on \
-                 there (docs/gmail.md says where), wait a minute, then try again"
+                 there (docs/gmail.md says where), wait a minute, then read again"
             }
             Refused::NotAllowed => {
                 "Google did not let Tern read the calendars. Sign in again and leave both calendar boxes ticked on \
@@ -374,6 +376,11 @@ pub async fn refresh(store: &Arc<Store>, google: &Google, email: &str, login: &L
 }
 
 async fn read(store: &Arc<Store>, google: &Google, email: &str, login: &Login) -> Result<bool> {
+    if let Login::Keychain { email: name, .. } = login {
+        if secrets::tokens(name).is_err() {
+            return Err(Revoked("none is saved on this computer".into()).into());
+        }
+    }
     let (Credential::Token(token) | Credential::Password(token)) = login.credential().await?;
     let (store, google, email) = (store.clone(), google.clone(), email.to_string());
     tokio::task::spawn_blocking(move || {
@@ -583,6 +590,7 @@ mod tests {
         assert!(refresh(&store, &google, "ada@example.com", &login).await.is_err());
         let account = &store.calendar_accounts().unwrap()[0];
         assert!(account.problem.as_ref().unwrap().contains("Calendar API is off"), "{account:?}");
+        assert!(!account.sign_in_again, "it is put right in the Google Cloud console");
         assert_eq!(names(&store).len(), 1);
         server.join().unwrap();
     }
