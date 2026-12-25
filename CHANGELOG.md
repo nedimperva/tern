@@ -7,6 +7,8 @@ every release needs one here before it is tagged.
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-25
+
 Every screen reads the same mail the same way now, and your Google calendars stand beside the days your mail names. This
 version upgrades the mail database (a copy is kept beside it), so 2.8 can't open it afterwards.
 
@@ -984,7 +986,8 @@ The Linux private alpha, and the first installers built from a version tag.
 - Mail HTML renders sandboxed without scripts; remote images wait until you load them.
 - Passwords live only in the system keyring.
 
-[Unreleased]: https://github.com/nedimperva/tern/compare/v2.8.0...HEAD
+[Unreleased]: https://github.com/nedimperva/tern/compare/v2.9.0...HEAD
+[2.9.0]: https://github.com/nedimperva/tern/compare/v2.8.0...v2.9.0
 [2.8.0]: https://github.com/nedimperva/tern/compare/v2.7.0...v2.8.0
 [2.7.0]: https://github.com/nedimperva/tern/compare/v2.6.1...v2.7.0
 [2.6.1]: https://github.com/nedimperva/tern/compare/v2.6.0...v2.6.1
