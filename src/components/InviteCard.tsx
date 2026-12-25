@@ -5,10 +5,13 @@ import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
 import { api, type ThreadMessage } from "../api";
 import { isMine, remindAt } from "../app/actions";
 import { coming } from "../app/ahead";
+import { hasCalendars } from "../app/calendars";
+import { isOn } from "../calendars";
 import { answerTo, canAnswer, CHOICES, guestName as short, isOver, sayTo } from "../app/inviting";
 import { showToast } from "../app/toast";
 import { type Answer, type Guest, hours, type Invite, readInvite } from "../invite";
-import { clock } from "../times";
+import { clashes } from "../coming";
+import { clock, clockRange } from "../times";
 import { Avatar } from "./ConversationView";
 import { Icon } from "./Icon";
 
@@ -85,8 +88,9 @@ function Card(props: { m: ThreadMessage; i: Invite }) {
   /** What else the mail and the calendars name for that day. */
   const sameDay = createMemo(() => {
     if (props.i.method === "reply" || over()) return [];
-    const at = new Date(props.i.at * 1000).toDateString();
-    return (coming() ?? []).filter((c) => new Date(c.at * 1000).toDateString() === at && c.row?.threadId !== props.m.threadId);
+    const day = new Date(props.i.at * 1000);
+    // The invitation itself may stand in the calendar already.
+    return (coming() ?? []).filter((c) => isOn(c, day) && c.row?.threadId !== props.m.threadId && c.calendar?.uid !== props.i.uid);
   });
   const answerable = () => canAnswer(props.i, props.m.fromAddr);
   const say = (choice: Answer) => {
@@ -101,7 +105,13 @@ function Card(props: { m: ThreadMessage; i: Invite }) {
   };
   const timeline = createMemo(() =>
     [
-      ...sameDay().map((c) => ({ at: c.allDay ? 0 : c.at, when: c.allDay ? "" : clock(c.at), what: c.what, note: c.from, here: false })),
+      ...sameDay().map((c) => ({
+        at: c.allDay ? 0 : c.at,
+        when: c.allDay ? "" : c.end ? clockRange(c.at, c.end) : clock(c.at),
+        what: c.what,
+        note: `${c.from}${clashes(props.i, [c]).length ? ", at the same time" : ""}`,
+        here: false,
+      })),
       { at: props.i.allDay ? 0 : props.i.at, when: hours(props.i), what: props.i.what, note: "", here: true },
     ].sort((a, b) => a.at - b.at),
   );
@@ -198,7 +208,7 @@ function Card(props: { m: ThreadMessage; i: Invite }) {
       <Show when={props.i.method !== "cancel" && !over()}>
         <div class="invite-day">
           <Show when={sameDay().length}>
-            <h3>The same day, from your mail</h3>
+            <h3>The same day, from {hasCalendars() ? "your mail and calendars" : "your mail"}</h3>
             <For each={timeline()}>
               {(s) => (
                 <div class="slot" classList={{ here: s.here }}>

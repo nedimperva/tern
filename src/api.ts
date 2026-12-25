@@ -235,6 +235,27 @@ export type PersonFacts = {
   /** Your note on them, kept only here. */
   note: string;
 };
+/** A calendar of a Google account; `shown` once it is ticked in Settings → Calendars. */
+export type Calendar = { id: string; name: string; colour: string; shown: boolean };
+/** `readAt`: when it was last read, in seconds; `problem`: why it can't be read any more, in words. */
+export type CalendarAccount = { email: string; readAt: number | null; problem: string | null; calendars: Calendar[] };
+/** An event on a ticked calendar. An all-day one runs from midnight in UTC to the midnight after its last day. */
+export type CalendarEvent = {
+  id: string;
+  uid: string;
+  start: number;
+  end: number;
+  allDay: boolean;
+  title: string;
+  place: string;
+  link: string;
+  answer: "yes" | "maybe" | "no" | null;
+  free: boolean;
+  account: string;
+  calendar: string;
+  calendarName: string;
+  colour: string;
+};
 export type TodoistProject = { id: string; name: string; inbox: boolean };
 /** What the task box sends. */
 export type TaskInput = {
@@ -561,6 +582,18 @@ export interface Api {
   removeRule(id: number): Promise<void>;
   /** Saves text where the person picks; false when they cancel. */
   saveText(title: string, name: string, text: string): Promise<boolean>;
+  /** The Google accounts whose calendars Tern reads. */
+  calendarAccounts(): Promise<CalendarAccount[]>;
+  /** What is on the ticked calendars and not over at `since`. */
+  calendarEvents(since: number): Promise<CalendarEvent[]>;
+  /** Signs in with Google in the browser, for calendars only, and reads them. `hint`: the address expected. */
+  calendarConnect(hint?: string): Promise<CalendarAccount[]>;
+  calendarForget(email: string): Promise<void>;
+  /** Ticks or unticks a calendar; one just ticked is read before this returns. */
+  calendarShow(email: string, id: string, shown: boolean): Promise<void>;
+  /** Reads them again: at once (`now`), else only what is older than a minute. */
+  calendarRead(now: boolean): Promise<void>;
+  onCalendars(f: () => void): void;
   /** Whether a Todoist token is saved (nothing is asked of Todoist). */
   todoistConnected(): Promise<boolean>;
   /** Checks the token with Todoist and keeps it in the keyring; the projects it found. */
@@ -918,6 +951,13 @@ const tauri: Api = {
   addRule: (rule, ids) => invoke("add_rule", { rule, ids }),
   removeRule: (id) => invoke("remove_rule", { id }),
   saveText: (title, name, text) => invoke("save_text", { title, name, text }),
+  calendarAccounts: () => invoke("calendar_accounts"),
+  calendarEvents: (since) => invoke("calendar_events", { since }),
+  calendarConnect: (hint) => invoke("calendar_connect", { hint: hint ?? null }),
+  calendarForget: (email) => invoke("calendar_forget", { email }),
+  calendarShow: (email, id, shown) => invoke("calendar_show", { email, id, shown }),
+  calendarRead: (now) => invoke("calendar_read", { now }),
+  onCalendars: (f) => void listen("calendars-changed", f),
   todoistConnected: () => invoke("todoist_connected"),
   todoistConnect: (token) => invoke("todoist_connect", { token }),
   todoistProjects: () => invoke("todoist_projects"),
@@ -1300,6 +1340,48 @@ function fake(): Api {
   const personNotes = new Map<string, string>();
   const exportListeners: ((p: { done: number; total: number }) => void)[] = [];
   let exportStopped = false;
+  // #calendar: start with a Google account's calendars, to see their events beside the mail's days.
+  const GOOGLE: CalendarAccount = {
+    email: account.email,
+    readAt: now - 180,
+    problem: null,
+    calendars: [
+      { id: account.email, name: "Work", colour: "#3f51b5", shown: true },
+      { id: "family", name: "Family", colour: "#0b8043", shown: true },
+      { id: "climbing", name: "Climbing club", colour: "#d50000", shown: false },
+      { id: "holidays", name: "Holidays in Bosnia & Herzegovina", colour: "#f09300", shown: false },
+    ],
+  };
+  let calendarAccounts: CalendarAccount[] = location.hash === "#calendar" ? [GOOGLE] : [];
+  const calendarListeners: (() => void)[] = [];
+  const calendarsChanged = () => calendarListeners.forEach((f) => f());
+  /** What is on them: days from now, hours, and what. Null hours are the whole day, `long` how many. */
+  const onCalendars = (): CalendarEvent[] => {
+    const of = (calendar: string, day: number, hours: [number, number] | null, title: string, more: Partial<CalendarEvent> & { long?: number } = {}): CalendarEvent => {
+      const { long = 1, ...rest } = more;
+      const d = new Date();
+      const at = (h: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + day, Math.floor(h), (h % 1) * 60).getTime() / 1000;
+      const midnight = (n: number) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() + n) / 1000;
+      const c = GOOGLE.calendars.find((x) => x.id === calendar)!;
+      const id = `${title}-${day}`;
+      return {
+        id, uid: `${id}@google.com`, start: hours ? at(hours[0]) : midnight(day), end: hours ? at(hours[1]) : midnight(day + long), allDay: !hours, title, place: "",
+        link: "https://calendar.google.com/calendar/", answer: null, free: false, account: GOOGLE.email, calendar, calendarName: c.name, colour: c.colour, ...rest,
+      };
+    };
+    const work = GOOGLE.calendars[0].id;
+    const weekday = (n: number) => ![0, 6].includes(new Date(Date.now() + n * 86_400_000).getDay());
+    return [
+      ...Array.from({ length: 90 }, (_, n) => n).filter(weekday).map((n) => of(work, n, [9.5, 9.75], "Standup", { uid: "standup@google.com", place: "https://meet.google.com/abc-defg-hij" })),
+      of(work, 1, [14, 15], "One to one with Grace", { place: "Room 4" }),
+      of("family", 1, [18, 19.5], "Parents' evening", { place: "Primary school" }),
+      of("family", 3, null, "Ski trip", { long: 4, free: true }),
+      of(work, 15, [13.5, 14.5], "Budget round", { answer: "maybe" }),
+      of(work, 15, [14, 15], "Design review", { uid: "review-1@example.com" }),
+      of("climbing", 2, [19, 21], "Bouldering"),
+      of("holidays", 7, null, "Holiday"),
+    ].filter((e) => calendarAccounts.some((a) => a.calendars.some((c) => c.id === e.calendar && c.shown)));
+  };
   // #todoist: start connected, to see the Tasks section and the task box.
   let todoistToken = location.hash === "#todoist" ? "fake" : "";
   const TODOIST_PROJECTS: TodoistProject[] = [
@@ -1761,6 +1843,27 @@ function fake(): Api {
       if (body.trim()) personNotes.set(email.toLowerCase(), body);
       else personNotes.delete(email.toLowerCase());
     },
+    calendarAccounts: async () => structuredClone(calendarAccounts),
+    calendarEvents: async (since) => onCalendars().filter((e) => e.end >= since),
+    calendarConnect: async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      calendarAccounts = [{ ...GOOGLE, readAt: Date.now() / 1000 }];
+      calendarsChanged();
+      return structuredClone(calendarAccounts);
+    },
+    calendarForget: async (email) => {
+      calendarAccounts = calendarAccounts.filter((a) => a.email !== email);
+      calendarsChanged();
+    },
+    calendarShow: async (email, id, shown) => {
+      calendarAccounts = calendarAccounts.map((a) => (a.email === email ? { ...a, calendars: a.calendars.map((c) => (c.id === id ? { ...c, shown } : c)) } : a));
+      calendarsChanged();
+    },
+    calendarRead: async () => {
+      calendarAccounts = calendarAccounts.map((a) => ({ ...a, readAt: Date.now() / 1000 }));
+      calendarsChanged();
+    },
+    onCalendars: (f) => void calendarListeners.push(f),
     todoistConnected: async () => todoistToken !== "",
     todoistConnect: async (token) => {
       if (!token.trim()) throw "Paste the API token from Todoist's settings";
@@ -2114,7 +2217,7 @@ function fake(): Api {
       const h = /^(\d+)\s*h/.exec(t);
       if (h) return Math.floor(Date.now() / 1000) + Number(h[1]) * 3600;
       const d = new Date();
-      if (t === "later") return Math.floor(Date.now() / 1000) + 3 * 3600;
+      if (t === "later") return Math.ceil((Date.now() / 1000 + 3 * 3600) / 1800) * 1800;
       if (t === "tonight") return d.getHours() >= 18 ? null : Math.floor(d.setHours(18, 0, 0, 0) / 1000);
       const to = { weekend: 6, "next week": 1, mon: 1 }[t];
       d.setDate(d.getDate() + (to === undefined ? 1 : (to - d.getDay() + 7) % 7 || 7));

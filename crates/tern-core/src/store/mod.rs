@@ -1,6 +1,6 @@
 //! The database on the device. Every list, thread and search the UI shows is answered from here.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{hash_map::Entry, BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -15,6 +15,7 @@ use serde::Serialize;
 
 mod accounts;
 mod ahead;
+mod calendars;
 mod drafts;
 mod marks;
 mod outbox;
@@ -30,7 +31,7 @@ mod threads;
 pub use threads::ThreadUndo;
 mod writing;
 
-const SCHEMA_VERSION: i64 = 40;
+const SCHEMA_VERSION: i64 = 41;
 
 /// What a mark is kept by: the message's Message-ID, or its row for mail without one.
 const KEY: &str = "COALESCE(m.message_id, '#' || m.id)";
@@ -147,8 +148,8 @@ fn conversations(conn: &Connection, latests: Vec<MessageRow>) -> Result<Vec<Thre
         let mut names = conn.prepare_cached("SELECT name FROM contacts WHERE email = ?1 AND name <> ''")?;
         for m in &latests {
             let Some(addrs) = sent.remove(&m.id) else { continue };
-            if !own.contains_key(&m.account_id) {
-                own.insert(m.account_id, own_addresses(conn, m.account_id)?);
+            if let Entry::Vacant(e) = own.entry(m.account_id) {
+                e.insert(own_addresses(conn, m.account_id)?);
             }
             let mut people = Vec::new();
             for email in addrs.split(',').map(str::trim).filter(|a| !a.is_empty()) {

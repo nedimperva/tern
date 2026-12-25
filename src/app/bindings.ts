@@ -43,6 +43,7 @@ import { moveMessage, open, toggleMessage, unmute, viewFiles } from "./conversat
 import { newMessage, reply, respond } from "./composing";
 import { escape, extend, go, isSaved, load, move, nextSplit, runSearch, toggleSaved, toggleSelected } from "./list";
 import { keyOf, withGroups } from "./rows";
+import { hasCalendars } from "./calendars";
 import { taskHere, todoistOn } from "./tasks";
 import { exportable, exportList, exportName, importMbox, saveEml } from "./files";
 import {
@@ -386,6 +387,7 @@ export const commands = (all: Binding[]): Command[] => [
   },
   { name: "Settings", keys: keyLabel("Ctrl+,"), group: "Settings", run: () => setSettingsOpen("Appearance") },
   { name: "Who fills your inbox", group: "Settings", run: () => setSettingsOpen("Senders") },
+  { name: hasCalendars() ? "Choose your calendars" : "Connect Google Calendar", group: "Settings", run: () => setSettingsOpen("Calendars") },
   ...(openRow() && openMuted() ? [{ name: "Unmute conversation", group: "Actions", run: () => void unmute() }] : []),
   { name: "Add account", group: "Accounts", run: () => setSetup(true) },
   ...(problems().length || late().length

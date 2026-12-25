@@ -35,8 +35,11 @@ export type Coming = {
   invite: { answer: Answer | null; open: boolean; file: Invite } | null;
   /** The mail it was read in; an event of a calendar has none. */
   row: MessageRow | null;
-  /** The calendar it is in, for an event that came from one (src/calendars.ts). */
-  calendar?: { name: string; colour: string; link: string | null };
+  /** The calendar it is in, for an event that came from one or stands in one too (src/calendars.ts). `uid`: its own
+   * id, the same in an invitation. */
+  calendar?: { name: string; colour: string; link: string | null; uid: string };
+  /** Marked as free time in the calendar: nothing clashes with it. */
+  free?: boolean;
 };
 export type Source = { row: MessageRow; text: string; mine: boolean; invite?: string | null };
 
@@ -208,8 +211,16 @@ export const paperOf = (mail: Source, mine: (addr: string) => boolean, now: numb
 const YOUR_MOVE =
   /(?<![\p{L}\p{N}])(need|answer|reply|respond|response|confirm\p{L}*|let (?:me|us) know|send (?:it|us|me|them|your|the)|deadline|due|submit|sign|register|rsvp|hold|held|valid|return|odgovor\p{L}*|potvrd\p{L}*|poša?lj\p{L}*|javi\p{L}*|dostav\p{L}*|prijav\p{L}*|rok|vrijedi)(?![\p{L}\p{N}])/iu;
 
-/** Everything ahead in these mails (newest first), by day. `now` in seconds. */
-export function comingIn(mails: Source[], mine: (addr: string) => boolean, skip: ReadonlySet<string>, now: number, answers: ReadonlyMap<string, Answer> = new Map()): Coming[] {
+/** Everything ahead in these mails (newest first), by day. `now` in seconds; `answers` are the ones given in Tern, by
+ * account and event, `elsewhere` the ones the person's calendar has, by event. */
+export function comingIn(
+  mails: Source[],
+  mine: (addr: string) => boolean,
+  skip: ReadonlySet<string>,
+  now: number,
+  answers: ReadonlyMap<string, Answer> = new Map(),
+  elsewhere: ReadonlyMap<string, Answer> = new Map(),
+): Coming[] {
   const [today, until] = span(now);
   const last = lastWords(mails);
   const out: Coming[] = [];
@@ -236,8 +247,10 @@ export function comingIn(mails: Source[], mine: (addr: string) => boolean, skip:
       planned.add(thread);
       if (events.has(event)) continue;
       events.add(event);
-      const answer = answers.get(event);
-      if (invite.method !== "cancel" && answer !== "no" && (invite.end ?? invite.at) >= today && invite.at < until && !skip.has(event)) {
+      const answer = answers.get(event) ?? elsewhere.get(invite.uid);
+      // An all-day one ends at the midnight after its last day.
+      const ahead = invite.at >= today || (invite.end ?? 0) > today;
+      if (invite.method !== "cancel" && answer !== "no" && ahead && invite.at < until && !skip.has(event)) {
         const state = answer ? "" : invite.method === "request" && !sent ? ", not answered" : "";
         out.push({
           key: event, kind: "plan", at: Math.max(invite.at, today), end: invite.end, allDay: invite.allDay, what: invite.what, from: `${nameOf(row)}${answer === "maybe" ? ", you said maybe" : state}`,
@@ -295,10 +308,10 @@ export function comingIn(mails: Source[], mine: (addr: string) => boolean, skip:
 export const byTime = (a: Coming, b: Coming) => a.at - b.at || Number(b.allDay) - Number(a.allDay) || (a.row?.date ?? 0) - (b.row?.date ?? 0);
 
 /** What runs at the same time as `c` (idea 162). Two things with no end are an hour each. */
-export function clashes(c: { at: number; end: number | null; allDay: boolean; key?: string }, others: Coming[]): Coming[] {
-  if (c.allDay) return [];
+export function clashes(c: { at: number; end: number | null; allDay: boolean; key?: string; free?: boolean }, others: Coming[]): Coming[] {
+  if (c.allDay || c.free) return [];
   const end = (x: { at: number; end: number | null }) => x.end ?? x.at + 3600;
-  return others.filter((o) => o.key !== c.key && !o.allDay && o.at < end(c) && end(o) > c.at);
+  return others.filter((o) => o.key !== c.key && !o.allDay && !o.free && o.at < end(c) && end(o) > c.at);
 }
 
 export type ComingDay = { day: string; date: Date; today: boolean; /** Said above the first day of a later month. */ month: string | null; rows: Coming[] };

@@ -4,7 +4,8 @@
 
 import { batch, createEffect, createMemo, createRoot, createSignal, on, onCleanup } from "solid-js";
 import { api, type ThreadRow, type WaitingMail } from "../api";
-import { bareSubject, type Coming, comingIn, LOOK_BACK, readAll, type Source, threadOf } from "../coming";
+import { answersIn, eventsAhead, mostDays, withCalendars } from "../calendars";
+import { bareSubject, clashes, type Coming, comingIn, LOOK_BACK, readAll, type Source, threadOf } from "../coming";
 import { dayKey } from "../dateRange";
 import { screen, start } from "../day";
 import type { Answer } from "../invite";
@@ -14,8 +15,8 @@ import { settings } from "../settings";
 import { clock, daysTo } from "../times";
 import { type Waiting, WAITING_DAYS, waitingGroups, waitingIn, waitingKey } from "../waiting";
 import { isMine } from "./actions";
-import { hasCalendars } from "./calendars";
-import { mailTick, toolScreen } from "./state";
+import { calendarEvents, calendarsLoaded, calendarsReadAt, hasCalendars } from "./calendars";
+import { mailTick, setToolScreen, toolScreen } from "./state";
 
 const now = () => Math.floor(Date.now() / 1000);
 
@@ -81,6 +82,7 @@ export function readAhead(): Promise<void> {
           api.inviteAnswers(),
           api.waitingCandidates(now() - WAITING_DAYS * 86_400),
           api.listThreads({ role: "snoozed" }, null, 500),
+          calendarsLoaded(),
         ]);
         await readAll(mails, isMine, now(), () => new Promise((r) => setTimeout(r)));
         batch(() => {
@@ -100,6 +102,19 @@ export function readAhead(): Promise<void> {
   return running;
 }
 
+/** A moment on each day it is on: a holiday stands on all of its days, two months of one at most. */
+const daysOf = (c: Coming): number[] => {
+  if (!c.allDay || !c.end) return [c.at];
+  const d = new Date(c.at * 1000);
+  const days: number[] = [];
+  for (let n = 0; n < 62; n++) {
+    const at = new Date(d.getFullYear(), d.getMonth(), d.getDate() + n).getTime() / 1000;
+    if (at >= c.end) break;
+    days.push(at);
+  }
+  return days;
+};
+
 // Made on first use: made on loading this file, they would read signals of files that load after it.
 let made: { dayNotes: () => ReadonlyMap<string, string[]>; backBy: () => ReadonlyMap<string, number>; coming: () => Coming[] | null; waitingList: () => Waiting[] | null; waitingBy: () => ReadonlyMap<string, Waiting>; needs: () => Needs | null } | undefined;
 const store = () =>
@@ -107,7 +122,11 @@ const store = () =>
     const done = createMemo(() => new Set(settings.promisesDone));
     const coming = createMemo(() => {
       const mails = sources();
-      return mails && comingIn(mails, isMine, new Set([...settings.comingHidden, ...settings.promisesDone]), now(), answers());
+      if (!mails) return null;
+      const events = calendarEvents();
+      const skip = new Set([...settings.comingHidden, ...settings.promisesDone]);
+      const days = comingIn(mails, isMine, skip, now(), answers(), answersIn(events));
+      return withCalendars(days, eventsAhead(events, now()).filter((e) => !skip.has(e.key)), calendarsReadAt());
     });
     const waitingList = createMemo(() => {
       const mails = asked();
@@ -126,14 +145,16 @@ const store = () =>
         const key = dayKey(new Date(at * 1000));
         on.set(key, [...(on.get(key) ?? []), said]);
       };
-      for (const c of coming() ?? []) add(c.at, `${c.kind === "bill" && c.row ? callName(c.row.fromName, c.row.fromAddr) : c.what}${c.amount ? `, ${c.amount} due` : c.allDay ? "" : `, ${clock(c.at)}`}`);
+      // A dot on every weekday for the standup would say nothing.
+      const daily = mostDays(coming() ?? []);
+      for (const c of coming() ?? []) if (!daily.has(c.calendar?.uid ?? "")) for (const at of daysOf(c)) add(at, `${c.kind === "bill" && c.row ? callName(c.row.fromName, c.row.fromAddr) : c.what}${c.amount ? `, ${c.amount} due` : c.allDay ? "" : `, ${clock(c.at)}`}`);
       for (const r of putAway()) if (r.snoozedUntil != null) add(r.snoozedUntil, `${bareSubject(r.subject)} comes back, ${clock(r.snoozedUntil)}`);
       return on;
     });
     return { dayNotes, backBy, coming, waitingList, waitingBy, needs };
   }));
 
-/** The days ahead the mail names; null until read. */
+/** The days ahead the mail names and the calendars hold; null until the mail is read. */
 export const coming = () => store().coming();
 /** Who owes the person an answer, as the Waiting screen lists it; null until read. */
 export const waitingList = () => store().waitingList();
@@ -153,6 +174,16 @@ export const dayNotes = () => store().dayNotes();
 /** What needs the person, and how much came in that asks nothing; null until read. */
 export const needs = () => store().needs();
 export const needRows = (): ThreadRow[] => needs()?.list.map((n) => n.row) ?? [];
+
+/** What else runs at a time a mail names, its own conversation left out: a calendar's event, a plan, a booking. */
+export function alsoThen(when: { at: number; end: number | null; allDay: boolean; by?: string } | null | undefined, row: { accountId: number; threadId: string } | null | undefined): Coming | null {
+  // A time something is wanted by is not a time to be somewhere.
+  if (!when || !row || when.allDay || when.by || when.at < now()) return null;
+  const others = (coming() ?? []).filter((c) => (c.kind === "event" || c.kind === "plan" || c.kind === "booking") && (!c.row || threadOf(c.row) !== threadOf(row)));
+  return clashes(when, others)[0] ?? null;
+}
+/** Opens Coming up at one of its lines. */
+export const showComing = (key: string) => batch(() => (setComingAt(key), setToolScreen("coming")));
 
 /** Reads it on starting and again as mail comes and goes. App runs this once. */
 export function watchAhead() {

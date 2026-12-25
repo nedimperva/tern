@@ -1,7 +1,9 @@
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { api, type Mark } from "../api";
+import { showComing } from "../app/ahead";
+import { type Coming, shortName } from "../coming";
 import type { Facts, Link } from "../facts";
-import { clock, daysTo } from "../times";
+import { clock, clockRange, daysTo } from "../times";
 import { Icon } from "./Icon";
 
 const day = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
@@ -14,8 +16,11 @@ export function whenSaid(w: NonNullable<Facts["when"]>): string {
   const d = (at.getFullYear() === new Date().getFullYear() ? day : dayYear).format(at);
   if (w.due) return `${d}, ${w.due}`;
   if (w.allDay) return d;
-  return `${d} · ${clock(w.at)}${w.end ? `–${clock(w.end)}` : ""}`;
+  return `${d} · ${w.end ? clockRange(w.at, w.end) : clock(w.at)}`;
 }
+
+/** "Standup is at the same time, 9:30–9:45". */
+export const atOnceSaid = (c: Coming) => `${shortName(c)} is at the same time, ${c.end ? clockRange(c.at, c.end) : clock(c.at)}`;
 
 /** What is wanted by when, its day said in full, as "Friday" alone could be the last one (idea 154): "They need our
  * answer by tomorrow, Friday 18 December". */
@@ -44,6 +49,8 @@ function copy(text: string) {
  * newest message holds, its links, and the person's marks. The open conversation draws it, as all of it is its own. */
 export function Details(props: {
   facts: Facts | null;
+  /** What else runs at the time it names. */
+  atOnce: Coming | null;
   /** The headings of a newsletter in reading view. */
   contents: string[];
   onContents: (index: number) => void;
@@ -97,6 +104,17 @@ export function Details(props: {
                       </button>
                     )}
                   </Show>
+                </div>
+              )}
+            </Show>
+            <Show when={props.atOnce}>
+              {(c) => (
+                <div class="fact clash">
+                  <Icon name="clock" size={15} />
+                  <span class="what">{atOnceSaid(c())}</span>
+                  <button class="link" onClick={() => showComing(c().key)} title="Open it in Coming up">
+                    Show
+                  </button>
                 </div>
               )}
             </Show>

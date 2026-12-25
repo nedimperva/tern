@@ -3078,6 +3078,11 @@ span.tool {
   width: 28px;
   color: var(--fg-2);
 }
+/* Two things at once: amber, as in Coming up. */
+.brief-row .tag.clash svg,
+.details .fact.clash svg {
+  color: var(--warn);
+}
 .brief-row .text {
   flex: 1;
   min-width: 0;
@@ -10333,6 +10338,38 @@ button.link.danger {
   border-radius: 50%;
 }
 
+/* Calendars: a day with what a mail names between what is on the calendars. */
+.calendar-preview > div {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 32px;
+}
+.calendar-preview .time {
+  flex: none;
+  width: 58px;
+  color: var(--fg-2);
+  font-size: var(--t-sm);
+}
+.calendar-preview svg {
+  flex: none;
+  color: var(--fg-2);
+}
+.calendar-preview .small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings-card > .setting.calendar {
+  min-height: 48px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.setting.calendar .calendar-dot {
+  margin: 0 10px 0 0;
+}
+
 /* Backup: what goes in. */
 .backup-chips {
   display: flex;
@@ -12343,6 +12380,13 @@ button.word:hover {
 }
 .coming-detail .answers + .acts {
   margin-top: 18px;
+}
+.coming-foot {
+  margin: 0;
+  padding: var(--s-4) var(--s-5) var(--s-5) 48px;
+  border-top: 1px solid var(--line);
+  color: var(--fg-2);
+  font-size: var(--t-sm);
 }
 /* An event of the person's own calendar, in that calendar's colour. */
 .calendar-dot {

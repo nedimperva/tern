@@ -398,6 +398,23 @@ pub(super) fn migrate(conn: &Connection) -> Result<()> {
                                               uid TEXT NOT NULL, answer TEXT NOT NULL,
                                               PRIMARY KEY (account_id, uid));"
             }
+            // Calendars read from Google, apart from the mail accounts: the accounts, their calendars with the ticks,
+            // and what is on the ticked ones. Times are Unix seconds; an all-day event has its day's midnight in UTC.
+            40 => {
+                "CREATE TABLE calendar_accounts (email TEXT PRIMARY KEY, read_at INTEGER, problem TEXT);
+                 CREATE TABLE calendars (account TEXT NOT NULL REFERENCES calendar_accounts(email) ON DELETE CASCADE,
+                                         id TEXT NOT NULL, name TEXT NOT NULL, colour TEXT NOT NULL,
+                                         position INTEGER NOT NULL, shown INTEGER NOT NULL,
+                                         PRIMARY KEY (account, id));
+                 CREATE TABLE calendar_events (account TEXT NOT NULL, calendar TEXT NOT NULL, id TEXT NOT NULL,
+                                               uid TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL,
+                                               all_day INTEGER NOT NULL, title TEXT NOT NULL, place TEXT NOT NULL,
+                                               link TEXT NOT NULL, answer TEXT, free INTEGER NOT NULL,
+                                               PRIMARY KEY (account, calendar, id),
+                                               FOREIGN KEY (account, calendar) REFERENCES calendars(account, id)
+                                                 ON DELETE CASCADE);
+                 CREATE INDEX calendar_events_end ON calendar_events(end);"
+            }
             // Muted conversations: new mail in them skips the inbox.
             10 => "CREATE TABLE muted (account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
                                        thread_id TEXT NOT NULL, PRIMARY KEY (account_id, thread_id));",

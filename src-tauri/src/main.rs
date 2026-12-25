@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod cache;
+mod calendars;
 mod commands;
 mod desktop;
 mod diagnostics;
@@ -119,9 +120,14 @@ impl AppState {
 
 /// The Google client baked in at build time (see build.rs), or None: then Gmail takes an app password.
 pub fn google() -> Option<tern_core::oauth::Provider> {
+    google_for(tern_core::oauth::GOOGLE_MAIL_SCOPES)
+}
+
+/// The same client, asking for something else: mail and calendars are allowed one at a time.
+pub fn google_for(scopes: &[&str]) -> Option<tern_core::oauth::Provider> {
     let id = option_env!("TERN_GOOGLE_CLIENT_ID")?;
     let secret = option_env!("TERN_GOOGLE_CLIENT_SECRET").filter(|s| !s.is_empty());
-    Some(tern_core::oauth::Provider::google(id, secret, tern_core::oauth::GOOGLE_MAIL_SCOPES))
+    Some(tern_core::oauth::Provider::google(id, secret, scopes))
 }
 
 /// How the account signs in, read from the keychain at each connect.
@@ -200,6 +206,7 @@ fn main() {
         .manage(update::Updates::default())
         .manage(commands::Offered::default())
         .manage(commands::Locked::default())
+        .manage(calendars::Reading::default())
         .setup(|app| {
             // First, so everything after it is in the log file too.
             diagnostics::start_logging(&diagnostics::log_dir(app.handle()));
@@ -269,6 +276,7 @@ fn main() {
             // Sets the mark that later mail is measured against.
             desktop::mail_changed(app.handle());
             desktop::watch_snoozes(app.handle());
+            calendars::watch(app.handle());
             update::watch(app.handle());
             omarchy::watch(app.handle());
             let handle = app.handle().clone();
@@ -279,6 +287,7 @@ fn main() {
             WindowEvent::Focused(true) => {
                 if let Some(state) = window.try_state::<AppState>() {
                     state.wake_all();
+                    calendars::look(window.app_handle());
                 }
             }
             WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) => {
@@ -401,6 +410,12 @@ fn main() {
             commands::import_eml,
             commands::open_window,
             commands::reply_in_main,
+            calendars::calendar_accounts,
+            calendars::calendar_events,
+            calendars::calendar_connect,
+            calendars::calendar_forget,
+            calendars::calendar_show,
+            calendars::calendar_read,
             commands::todoist_connected,
             commands::todoist_connect,
             commands::todoist_projects,

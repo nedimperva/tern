@@ -5,6 +5,7 @@ import { ANSWER_SUBJECT, ANSWER_WORDS, type Answer, answerFile, type Guest, type
 import { callName } from "../names";
 import { accountOf, isMine } from "./actions";
 import { answerKey, answers, keepAnswer } from "./ahead";
+import { calendarEvents } from "./calendars";
 import { sendShort } from "./composing";
 import { accounts } from "./state";
 
@@ -17,9 +18,9 @@ const isOver = (i: Invite) => (i.end ?? i.at + (i.allDay ? 86_400 : 3600)) < Dat
 export const canAnswer = (i: Invite, from: string) => i.method === "request" && !!i.organizer && !isMine(i.organizer.email) && !isMine(from) && !isOver(i);
 export { isOver };
 
-/** What the person said: here, or on a phone or a calendar, which the file of an update names. */
+/** What the person said: here, in a calendar Tern reads, or elsewhere, which the file of an update names. */
 export const answerTo = (i: Invite, accountId: number): Answer | null =>
-  answers().get(answerKey(accountId, i.uid)) ?? i.guests.find((g) => isMine(g.email))?.state ?? null;
+  answers().get(answerKey(accountId, i.uid)) ?? calendarEvents().find((e) => e.uid === i.uid)?.answer ?? i.guests.find((g) => isMine(g.email))?.state ?? null;
 
 /** Sends the answer to the organiser. `undone` runs when it is taken back or did not go. */
 export async function sayTo(m: { id: number; accountId: number }, i: Invite, choice: Answer, note = "", undone?: () => void) {

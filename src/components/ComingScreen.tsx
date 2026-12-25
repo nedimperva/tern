@@ -5,19 +5,20 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { api } from "../api";
 import { remindAt } from "../app/actions";
-import { hasCalendars } from "../app/calendars";
+import { calendarAccounts, hasCalendars, lookAgain } from "../app/calendars";
 import { aheadError, backAt, coming, comingAt, readAhead, setComingAt } from "../app/ahead";
 import { leaveScreen, openFrom } from "../app/conversation";
 import { CHOICES, sayTo } from "../app/inviting";
 import { asRow } from "../app/rows";
 import { pledgeDone, tickPledge } from "../app/settled";
-import { hasKeys } from "../app/state";
+import { hasKeys, setSettingsOpen } from "../app/state";
 import { showToast } from "../app/toast";
+import { mostDays } from "../calendars";
 import { type Coming, clashes, comingDays, type ComingKind, shortName } from "../coming";
 import { typing } from "../keys";
 import { waitingSince } from "../listDays";
 import { setSetting, settings } from "../settings";
-import { clock, daysTo, until } from "../times";
+import { clock, clockRange, daysTo, until } from "../times";
 import { Icon, type IconName } from "./Icon";
 import { createFind, ScreenHead } from "./ScreenHead";
 import { SnoozePicker } from "./SnoozePicker";
@@ -29,13 +30,33 @@ const longDay = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "lo
 const label = (c: Coming) => (c.kind === "bill" ? "Due" : c.kind === "renewal" ? "Renews" : c.allDay ? "" : clock(c.at));
 const whole = (c: Coming) => {
   const day = longDay.format(new Date(c.at * 1000));
-  if (c.allDay) return c.end && daysTo(c.end, c.at * 1000) > 0 ? `${day}, until ${longDay.format(new Date(c.end * 1000))}` : day;
-  return `${day}, ${clock(c.at)}${c.end ? `–${clock(c.end)}` : ""}`;
+  // It ends at the midnight after its last day.
+  if (c.allDay) return c.end && daysTo(c.end - 1, c.at * 1000) > 0 ? `${day}, until ${longDay.format(new Date((c.end - 1) * 1000))}` : day;
+  return `${day}, ${c.end ? clockRange(c.at, c.end) : clock(c.at)}`;
 };
+/** How far ahead a calendar's own events are listed, in days; and those that are on most days, like a standup. */
+const FAR = 60;
+const FAR_DAILY = 7;
+
 export function ComingScreen() {
   const find = createFind();
   const all = () => coming() ?? [];
-  const list = createMemo(() => all().filter((c) => find.matches(`${c.what} ${c.from} ${c.where ?? ""}`)));
+  const [far, setFar] = createSignal(false);
+  const daily = createMemo(() => mostDays(all()));
+  const isDaily = (c: Coming) => daily().has(c.calendar?.uid ?? "");
+  const near = (c: Coming) => c.kind !== "event" || far() || !!find.typed() || c.key === comingAt() || daysTo(c.at) <= (isDaily(c) ? FAR_DAILY : FAR);
+  const list = createMemo(() => all().filter((c) => near(c) && find.matches(`${c.what} ${c.from} ${c.where ?? ""}`)));
+  /** What is not listed, in words: "Standup after the next 7 days, and your calendars after the next 60." */
+  const leftOut = createMemo(() => {
+    const out = all().filter((c) => !near(c));
+    const names = [...new Set(out.filter(isDaily).map((c) => c.what))];
+    return [
+      names.length ? `${names[0]}${names.length === 2 ? ` and ${names[1]}` : names.length > 2 ? ` and ${names.length - 1} more` : ""} after the next ${FAR_DAILY} days` : "",
+      out.some((c) => daysTo(c.at) > FAR) ? `your calendars after the next ${FAR}${names.length ? "" : " days"}` : "",
+    ]
+      .filter(Boolean)
+      .join(", and ");
+  });
   const days = createMemo(() => comingDays(list()));
   const current = () => list().find((c) => c.key === comingAt()) ?? list()[0];
   const [reminding, setReminding] = createSignal<Coming | null>(null);
@@ -109,6 +130,7 @@ export function ComingScreen() {
   };
   onMount(() => {
     void readAhead();
+    lookAgain();
     window.addEventListener("keydown", onKey, true);
     // Opened at one thing, from the morning or an invitation.
     if (comingAt()) requestAnimationFrame(() => document.querySelector(".coming-row.active")?.scrollIntoView({ block: "center" }));
@@ -146,7 +168,7 @@ export function ComingScreen() {
                             >
                               <span class="time">{label(c)}</span>
                               <Show when={c.calendar} fallback={<Icon name={ICONS[c.kind]} size={15} />}>
-                                {(cal) => <span class="calendar-dot" style={{ "--label": cal().colour }} />}
+                                {(cal) => <span class="calendar-dot" title={cal().name} style={{ "--label": cal().colour }} />}
                               </Show>
                               <span class="text">
                                 <span class="what">{c.what}</span>
@@ -163,6 +185,22 @@ export function ComingScreen() {
                   </>
                 )}
               </For>
+              <Show when={leftOut()}>
+                <p class="coming-foot">
+                  Not listed: {leftOut()}.{" "}
+                  <button type="button" class="link" onClick={() => setFar(true)}>
+                    Show everything
+                  </button>
+                </p>
+              </Show>
+              <Show when={!calendarAccounts().length && !find.typed()}>
+                <p class="coming-foot">
+                  These are the days your mail names.{" "}
+                  <button type="button" class="link" onClick={() => setSettingsOpen("Calendars")}>
+                    Add your Google Calendar
+                  </button>
+                </p>
+              </Show>
             </div>
             <Show when={current()}>
               {(c) => (
@@ -194,8 +232,7 @@ export function ComingScreen() {
                       <p class="line clash">
                         <span class="dot" />
                         <button type="button" class="link" onClick={() => setComingAt(o.key)} title={o.what}>
-                          At the same time as {shortName(o)}, {clock(o.at)}
-                          {o.end ? ` to ${clock(o.end)}` : ""}
+                          At the same time as {shortName(o)}, {o.end ? clockRange(o.at, o.end) : clock(o.at)}
                         </button>
                       </p>
                     )}
@@ -210,9 +247,6 @@ export function ComingScreen() {
                           <span class="calendar-dot" style={{ "--label": c().calendar?.colour }} />
                           {c().calendar?.name}
                         </p>
-                        <Show when={c().read.said}>
-                          <blockquote>{c().read.said}</blockquote>
-                        </Show>
                       </>
                     }
                   >
@@ -225,6 +259,21 @@ export function ComingScreen() {
                         <p class="quiet">
                           {row().fromName || row().fromAddr}, {waitingSince(row().date)}
                         </p>
+                        <Show when={c().calendar}>
+                          {(cal) => (
+                            <p class="line calendar-line">
+                              <span class="calendar-dot" style={{ "--label": cal().colour }} />
+                              Also in {cal().name}
+                              <Show when={cal().link}>
+                                {(link) => (
+                                  <button type="button" class="link" onClick={() => void api.openUrl(link())} title="Open it in Google Calendar">
+                                    Open
+                                  </button>
+                                )}
+                              </Show>
+                            </p>
+                          )}
+                        </Show>
                       </>
                     )}
                   </Show>

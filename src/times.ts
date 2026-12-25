@@ -35,6 +35,17 @@ export const until = (seconds: number, now = Date.now()) => {
   return days === 0 ? clock(seconds) : days > 0 && days < 7 ? weekdayClock(seconds) : dateClock(seconds);
 };
 
+const relative = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+/** How long ago, within the last month: "just now", "5 minutes ago", "yesterday"; an older time is its date. */
+export const ago = (seconds: number, now = Date.now()): string => {
+  const minutes = Math.round((now / 1000 - seconds) / 60);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return relative.format(-minutes, "minute");
+  const days = -daysTo(seconds, now);
+  if (days === 0) return relative.format(-Math.round(minutes / 60), "hour");
+  return days < 30 ? relative.format(-days, "day") : dateClock(seconds);
+};
+
 const longDay = new Intl.DateTimeFormat(undefined, { weekday: "long" });
 const dayMonthLong = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "long" });
 /** "today", "tomorrow", "Monday" within the week, else "4 January". */

@@ -2181,6 +2181,7 @@ fn renumbering_keeps_messages_queued_work_is_about_to_change() {
 fn wind_back(conn: &Connection, version: i64) {
     for from in (version..SCHEMA_VERSION).rev() {
         let undo = match from {
+            40 => "DROP TABLE calendar_events; DROP TABLE calendars; DROP TABLE calendar_accounts;",
             39 => "ALTER TABLE bodies DROP COLUMN invite; DROP TABLE invite_answers;",
             38 => "DROP TABLE rules; DROP TABLE rules_done;",
             37 => "DROP TABLE thread_moves;",
@@ -2750,6 +2751,43 @@ fn migration_5_drops_only_generated_html() {
         .collect::<rusqlite::Result<_>>()
         .unwrap();
     assert_eq!(html, [None, Some("<p>hi</p>".to_string())]);
+}
+
+#[test]
+fn migration_41_adds_calendars_beside_the_mail() {
+    use crate::calendar::{Calendar, Event};
+    let store = Store::open_in_memory().unwrap();
+    let account = store.add_account(&config()).unwrap().id;
+    let folder = store.upsert_folder(account, "INBOX", "inbox").unwrap();
+    store.insert_messages(account, folder, &[message(1, "a", 1)]).unwrap();
+    store.set_invite_answer(account, "e1", Some("yes")).unwrap();
+    let conn = store.conn.into_inner().unwrap();
+    wind_back(&conn, 40);
+    let store = Store::init(conn).unwrap();
+    assert_eq!(store.list(&ListTarget::Folder(folder), None, 10).unwrap().len(), 1);
+    assert_eq!(store.invite_answers().unwrap().len(), 1, "what version 40 kept is still there");
+    assert!(store.calendar_accounts().unwrap().is_empty());
+
+    let mine = Calendar { id: "c".into(), name: "Mine".into(), colour: "#039be5".into(), shown: true };
+    let lunch = Event {
+        id: "l".into(),
+        uid: "l@google.com".into(),
+        start: 100,
+        end: 200,
+        all_day: false,
+        title: "Lunch".into(),
+        place: String::new(),
+        link: String::new(),
+        answer: None,
+        free: false,
+    };
+    store.keep_calendars("ada@example.com", &[mine]).unwrap();
+    assert!(store.keep_events("ada@example.com", "c", std::slice::from_ref(&lunch)).unwrap());
+    assert!(!store.keep_events("ada@example.com", "c", std::slice::from_ref(&lunch)).unwrap());
+    assert_eq!(store.calendar_events(150).unwrap()[0].event, lunch);
+    assert!(store.calendar_events(201).unwrap().is_empty(), "over by then");
+    store.forget_calendars("ada@example.com").unwrap();
+    assert!(store.calendar_events(0).unwrap().is_empty(), "its events go with the account");
 }
 
 #[test]

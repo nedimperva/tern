@@ -4,14 +4,16 @@ import { summons } from "../ai";
 import type { Facts } from "../facts";
 import { settings } from "../settings";
 import { pledgesOf, startTask, taskOf, taskRows, todoistOn } from "../app/tasks";
-import { snoozeFor, wantedSaid, whenSaid } from "./Details";
+import { showComing } from "../app/ahead";
+import type { Coming } from "../coming";
+import { atOnceSaid, snoozeFor, wantedSaid, whenSaid } from "./Details";
 import { Icon } from "./Icon";
 
 type Action = { name: string; run: () => void; primary?: boolean };
 /** `tag` is read out and shown on hover; `said` puts it in the line too, where the words alone don't say it. */
-type Row = { tag: string; said?: boolean; tone: "ask" | "day" | "plain" | "done"; text: string; actions: Action[] };
+type Row = { tag: string; said?: boolean; tone: "ask" | "day" | "plain" | "done" | "clash"; text: string; actions: Action[] };
 // The same icons the companion gives these facts, so the two say it one way (idea 76).
-const TONE_ICON = { ask: "message", day: "calendar", plain: "map-pin", done: "check" } as const;
+const TONE_ICON = { ask: "message", day: "calendar", plain: "map-pin", done: "check", clash: "clock" } as const;
 
 /** The brief under a conversation's subject (docs/design/ui.md §4.2, canvas "Tern summary directions", A + C): what
  * came since you last read it, then what Tern found on this computer (what you were asked, the day, the place), each
@@ -22,6 +24,8 @@ export function Brief(props: {
   mine: (addr: string) => boolean;
   /** What the newest message holds (`facts.ts`), or null. */
   facts: Facts | null;
+  /** What else runs at the time it names. */
+  atOnce: Coming | null;
   /** Coming back to the conversation: how many are new and how many ask you something. */
   back: { count: number; questions: number; first: number } | null;
   ai: boolean;
@@ -81,6 +85,7 @@ export function Brief(props: {
           ...(where ? [{ name: "Map", run: () => api.openUrl(`https://www.openstreetmap.org/search?query=${encodeURIComponent(where)}`) }] : []),
         ],
       },
+      ...(day && props.atOnce ? [{ tag: "At the same time", tone: "clash" as const, text: atOnceSaid(props.atOnce), actions: [{ name: "Show", run: () => showComing(props.atOnce!.key) }] }] : []),
     ];
   });
 

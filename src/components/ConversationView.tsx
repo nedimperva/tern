@@ -26,6 +26,7 @@ import {
   withoutTrackers,
 } from "../mailview";
 import { factsOf } from "../facts";
+import { alsoThen } from "../app/ahead";
 import { billIn } from "../coming";
 import { newWords } from "../words";
 import { drawMarks, FRAME_MARK_STYLE, setJumper, showRange } from "../marks";
@@ -48,7 +49,7 @@ import { detailsSlot, setUnsubscribed, showCompanion, toggleCompanion, unsubscri
 import { unsubscribe } from "../app/actions";
 import { Details } from "./Details";
 import { logoFor } from "../logos";
-import { clock, fullClock } from "../times";
+import { ago, clock, fullClock } from "../times";
 import { labelName } from "../app/labels";
 
 /** Images the HTML shows from the message's own parts. */
@@ -781,22 +782,9 @@ function span(from: number, to: number): string {
   return a === b ? a : `${a} – ${b}`;
 }
 
-const relative = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-
 /** An open message's time: just the clock today, the day and clock before that. */
 function stamp(seconds: number): string {
   return startOfDay(seconds) === startOfDay(Date.now() / 1000) ? clock(seconds) : fullClock(seconds);
-}
-
-/** How long ago, within the last month; older mail shows its date. */
-function ago(seconds: number): string {
-  const minutes = Math.round((Date.now() / 1000 - seconds) / 60);
-  if (minutes < 1) return "Just now";
-  if (minutes < 60) return relative.format(-minutes, "minute");
-  const days = Math.round((startOfDay(Date.now() / 1000) - startOfDay(seconds)) / DAY);
-  if (days === 0) return relative.format(-Math.round(minutes / 60), "hour");
-  if (days < 30) return relative.format(-days, "day");
-  return when(seconds);
 }
 
 /** "to you, Tom Berg": the names of people who wrote in the conversation, "you" for this person's addresses. */
@@ -1150,6 +1138,8 @@ export function ConversationView(props: {
     if (bill) found.when = { at: bill.at, end: null, allDay: true, due: bill.amount ? `${bill.amount} due` : "due" };
     return found;
   });
+  /** What else runs at the time the newest message names, from the mail and the calendars. */
+  const atOnce = createMemo(() => alsoThen(facts()?.when, last()));
   // Not the mail's name over and over: one-word lines are its brand ("Readwise"), and the subject is in the header.
   const partHeadings = (doc: ParentNode) => {
     const subjectWords = subject().replace(/\s+/g, " ").trim().toLowerCase();
@@ -1289,6 +1279,7 @@ export function ConversationView(props: {
         <Portal mount={slot()}>
           <Details
             facts={facts()}
+            atOnce={atOnce()}
             contents={contents()}
             onContents={toPart}
             issue={newsletter()}
@@ -1506,6 +1497,7 @@ export function ConversationView(props: {
             messages={props.messages}
             mine={props.mine}
             facts={facts()}
+            atOnce={atOnce()}
             back={back()}
             ai={aiOn("summaries", last().accountId)}
             onJump={jumpTo}

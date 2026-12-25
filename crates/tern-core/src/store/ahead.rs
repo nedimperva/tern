@@ -4,7 +4,6 @@
 
 use super::settings::LAST_WORD;
 use super::*;
-use std::collections::hash_map::Entry;
 
 /// Conversations looked at for Waiting, and mails for Coming up: the newest ones.
 const WAITING: usize = 400;

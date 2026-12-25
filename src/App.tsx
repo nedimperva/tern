@@ -50,6 +50,7 @@ import { forgetSearch, isTarget, go, loadSignatures, onChange, readProgress, ref
 import { findFor, forThis } from "./app/finding";
 import { reminding, remindIfQuiet, setReminding } from "./app/settled";
 import { checkTodoist } from "./app/tasks";
+import { watchCalendars } from "./app/calendars";
 import { companionColumn, panes, split, withCompanion } from "./app/panes";
 import { asRow, keyOf } from "./app/rows";
 import {
@@ -261,6 +262,7 @@ function Main() {
     void loadSettings().then(() => startDay(anythingWaits));
     void refresh();
     checkTodoist();
+    watchCalendars();
     // The tray, the system's links and notifications. Closing the window leaves Tern in the tray unless turned off.
     api.keepRunningWhen(() => settings.background);
     api.onDesktop({
