@@ -16,6 +16,7 @@ import { underHeading, when } from "../listDays";
 import { Chip, Choices, chipOpen, DatePanel, Ticks } from "./Filters";
 import { Icon } from "./Icon";
 import { createFind, ScreenHead } from "./ScreenHead";
+import { fullClock } from "../times";
 
 const kb = (n: number) => (n > 1_000_000 ? `${(n / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1000))} kB`);
 const SIZES = [
@@ -300,8 +301,6 @@ function FileGrid(props: Rows) {
   );
 }
 
-const longDate = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-
 /** The picked file large, what to do with it, and the mail it came in. */
 function Preview(props: { file: PersonFile; others: PersonFile[]; onShow: (f: PersonFile) => void; onOpen: (f: PersonFile) => void }) {
   const [row, setRow] = createSignal<MessageRow | null>(null);
@@ -316,7 +315,7 @@ function Preview(props: { file: PersonFile; others: PersonFile[]; onShow: (f: Pe
         <div class="what">
           <div class="name">{f.name}</div>
           <div class="sub">
-            {kb(f.size)}, {longDate.format(new Date(f.date * 1000))}
+            {kb(f.size)}, {fullClock(f.date)}
           </div>
         </div>
         <button type="button" class="word" onClick={() => void api.openAttachment(f.messageId, f.index)} title="Open it with the system's own app">

@@ -7,8 +7,21 @@ const dayMonth = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "sh
 
 /** "8:35" for a time in Unix seconds. */
 export const clock = (seconds: number) => time.format(new Date(seconds * 1000));
+/** "14:00–15:00", "2:00–3:00 PM". Put together by hand: a range from the formatter pads the hour ("08:35–09:05"). */
+export const clockRange = (from: number, to: number) => {
+  const [a, b] = [clock(from), clock(to)];
+  const half = /\s?[AP]M$/i;
+  return `${half.exec(a)?.[0] === half.exec(b)?.[0] ? a.replace(half, "") : a}–${b}`;
+};
 /** "Fri 8:35". */
 export const weekdayClock = (seconds: number) => `${weekday.format(new Date(seconds * 1000))} ${clock(seconds)}`;
+const wholeDay = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
+const wholeDate = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
+/** The day and the time in full: "Mon, 21 Dec, 8:35" this year, else "21 Dec 2025, 8:35". */
+export const fullClock = (seconds: number, now = Date.now()) => {
+  const d = new Date(seconds * 1000);
+  return `${(d.getFullYear() === new Date(now).getFullYear() ? wholeDay : wholeDate).format(d)}, ${clock(seconds)}`;
+};
 /** "21 Dec, 8:35". */
 export const dateClock = (seconds: number) => `${dayMonth.format(new Date(seconds * 1000))}, ${clock(seconds)}`;
 

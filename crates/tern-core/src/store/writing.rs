@@ -14,13 +14,15 @@ impl Store {
         }
         let conn = self.reader();
         let mut stmt = conn.prepare_cached(
-            "SELECT email, name FROM contacts
+            "SELECT email, name, sent_count > 0 FROM contacts
              WHERE email LIKE ?1 || '%' OR name LIKE ?1 || '%' OR name LIKE '% ' || ?1 || '%'
              ORDER BY (3 * sent_count + received_count) / (1.0 + MAX(0, ?2 - last_seen) / 2592000.0) DESC, email
              LIMIT ?3",
         )?;
         let found = stmt
-            .query_map(params![q, now(), limit], |r| Ok(Contact { email: r.get(0)?, name: r.get(1)? }))?
+            .query_map(params![q, now(), limit], |r| {
+                Ok(Contact { email: r.get(0)?, name: r.get(1)?, written: r.get(2)? })
+            })?
             .collect::<rusqlite::Result<_>>()?;
         Ok(found)
     }

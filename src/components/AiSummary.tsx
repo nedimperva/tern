@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { api, type AiFact, type AiSummary as Summary, type ThreadMessage } from "../api";
 import { summons } from "../ai";
 import type { Facts } from "../facts";
@@ -91,6 +91,27 @@ export function Brief(props: {
         ? { tag: "Due", said: true, tone: "day", text: f.text, actions: task(last()?.subject ?? "", f.text) }
         : { tag: "Decided", said: true, tone: "done", text: f.text, actions: [] };
 
+  // "Jump to it" while the first new mail is out of sight; at the foot of the brief it already was, mostly.
+  const [away, setAway] = createSignal(false);
+  const look = () => {
+    const pane = document.querySelector(".conversation-pane")?.getBoundingClientRect();
+    const mail = props.back && document.querySelector(`.conversation-pane [data-message="${props.back.first}"]`)?.getBoundingClientRect();
+    setAway(!!pane && !!mail && (mail.top > pane.bottom - 140 || mail.bottom < pane.top + 60));
+  };
+  createEffect(
+    on(
+      () => props.back?.first,
+      (first) => {
+        if (first == null) return;
+        const pane = document.querySelector(".conversation-pane");
+        const frame = requestAnimationFrame(look);
+        pane?.addEventListener("scroll", look, { passive: true });
+        window.addEventListener("resize", look);
+        onCleanup(() => (cancelAnimationFrame(frame), pane?.removeEventListener("scroll", look), window.removeEventListener("resize", look)));
+      },
+    ),
+  );
+
   const shown = () => !!props.back || rows().length > 0 || found().length > 0 || props.ai;
   return (
     <Show when={shown()}>
@@ -102,9 +123,11 @@ export function Brief(props: {
               <span class="since">
                 <strong>{b().count === 1 ? "1 new" : `${b().count} new`} since you read it</strong>
                 {b().questions ? ` · ${b().questions === 1 ? "a question" : `${b().questions} questions`} for you` : ""}
-                <button type="button" class="link" onClick={() => props.onJump(b().first)}>
-                  Jump to it
-                </button>
+                <Show when={away()}>
+                  <button type="button" class="link" onClick={() => props.onJump(b().first)}>
+                    Jump to it
+                  </button>
+                </Show>
               </span>
             )}
           </Show>

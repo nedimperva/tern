@@ -3,6 +3,8 @@
 // sender's, so everything here ends up as plain text on the screen. Plain functions, tested in
 // src/test/invite.test.ts.
 
+import { clock as timeOf, clockRange } from "./times";
+
 export type Answer = "yes" | "maybe" | "no";
 export type Guest = { email: string; name: string; state: Answer | null };
 export type Invite = {
@@ -276,7 +278,6 @@ export function hours(i: Pick<Invite, "at" | "end" | "allDay">): string {
   const days = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" });
   const later = to && to.toDateString() !== from.toDateString() ? to : null;
   if (i.allDay) return later ? `All day, until ${days.format(later)}` : "All day";
-  const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-  if (later) return `${time.format(from)}, until ${days.format(later)} at ${time.format(later)}`;
-  return to ? time.formatRange(from, to) : time.format(from);
+  if (later) return `${timeOf(i.at)}, until ${days.format(later)} at ${timeOf(i.end!)}`;
+  return to ? clockRange(i.at, i.end!) : timeOf(i.at);
 }

@@ -328,7 +328,10 @@ export const commands = (all: Binding[]): Command[] => [
               {
                 name: doneLine(d),
                 run: () =>
-                  void whereNow(d).then((row) => (row ? open(row, false) : showToast("That mail is no longer here", []))),
+                  void whereNow(d).then((row) => {
+                    if (row) return open(row, false);
+                    showToast("That mail is no longer here", []);
+                  }),
               },
               ...(d.from ? [{ name: `Put back in the Inbox: ${d.rows.length === 1 ? d.rows[0].subject || "no subject" : `${d.rows.length} conversations`}`, run: () => void putBack(d).then(() => (showToast("Back in the Inbox", []), load())) }] : []),
             ]),

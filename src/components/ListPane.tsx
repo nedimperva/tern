@@ -4,6 +4,7 @@ import { go, isSaved, loadMore, searchBest, searchServer, searchTotal, serverFou
 import { open } from "../app/conversation";
 import { act, aimed, blockSender, screen } from "../app/actions";
 import { waitingFor } from "../app/ahead";
+import { labelName } from "../app/labels";
 import { bindings } from "../app/bindings";
 import { drag, startDrag } from "../app/drag";
 import { aimAt, aimDone, rowMenu } from "../app/rowMenu";
@@ -269,7 +270,7 @@ export function ListPane(props: {
               {(l) => (
                 <button type="button" class="shared" title={`Only mail in ${l().name}`} onClick={() => toggleQuick(`in:${quoted(l().name.toLowerCase())}`)}>
                   <i class="label-dot" style={{ "--label": labelColour(l().name) }} />
-                  {l().name} <span>{count(l().count)}</span>
+                  {labelName(l().name)} <span>{count(l().count)}</span>
                 </button>
               )}
             </Show>
@@ -481,7 +482,7 @@ export function ListPane(props: {
           resetKey={listed()}
           foot={
             <Show when={searching() ? partial() && coverage() : role() === "new_people" && "First mail from people you have never written to. Let in brings theirs to Important from now on."}>
-              {(said) => <p class="list-foot">{said()}</p>}
+              {(said) => <p class="rows-foot">{said()}</p>}
             </Show>
           }
         >

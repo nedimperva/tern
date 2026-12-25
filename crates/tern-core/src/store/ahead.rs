@@ -58,7 +58,11 @@ impl Store {
             for email in to.split(',').map(str::trim).filter(|a| !a.is_empty()) {
                 if !mine.contains(&email.to_lowercase()) {
                     let name: Option<String> = names.query_row([email], |r| r.get(0)).optional()?;
-                    people.push(Contact { email: email.into(), name: name.unwrap_or_default() });
+                    people.push(Contact {
+                        email: email.into(),
+                        name: name.unwrap_or_default(),
+                        written: true,
+                    });
                 }
             }
             // A note to oneself waits on nobody.

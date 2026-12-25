@@ -6,6 +6,7 @@ import { callName } from "../names";
 import { clock, daysTo, until } from "../times";
 import { Icon } from "./Icon";
 import type { ThreadRow } from "../api";
+import { labelName } from "../app/labels";
 import { labelColour } from "../colours";
 
 /** "Ana Rossi" alone, or what to call each when several wrote: "Ana, Tom, me". In Sent, and where only the person
@@ -129,7 +130,7 @@ export function ConversationRow(props: {
             <For each={props.row.labels?.slice(0, 2)}>
               {(l) => (
                 <span class="label-chip" style={{ "--label": labelColour(l) }} title={l}>
-                  <span class="name">{l}</span>
+                  <span class="name">{labelName(l)}</span>
                 </span>
               )}
             </For>
@@ -186,7 +187,7 @@ export function ConversationRow(props: {
                 [
                   ["in", "Let in", "Their mail comes to Important from now on (Y)"],
                   ["other", "To Other", "Their mail goes to Other from now on (Shift+O)"],
-                  ["block", "Block", "Their mail is archived as it arrives (Shift+X)"],
+                  ["block", "Block", "Their mail is done as it arrives (Shift+X)"],
                 ] as const
               }
             >

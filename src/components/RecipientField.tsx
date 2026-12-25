@@ -1,5 +1,5 @@
 import { createResource, createSignal, createUniqueId, For, Show, type JSX } from "solid-js";
-import { api } from "../api";
+import { api, type Contact } from "../api";
 import { settings } from "../settings";
 
 /** A plausible address: something@something.tld. The server has the last word; this only flags typos. */
@@ -16,17 +16,22 @@ export function splitAddresses(text: string): string[] {
     .filter(Boolean);
 }
 
-/** Names Tern knows for addresses (from contacts), asked once per address while the app runs. */
-const names = new Map<string, Promise<string>>();
-function nameFor(address: string): Promise<string> {
+/** What Tern knows of addresses (from contacts), asked once per address while the app runs. */
+const people = new Map<string, Promise<Contact>>();
+const known = new Map<string, string>();
+/** The name a chip already showed for this address, without asking again. */
+export const knownName = (address: string) => known.get(address.toLowerCase()) ?? "";
+function personAt(address: string): Promise<Contact> {
   const key = address.toLowerCase();
-  let found = names.get(key);
+  let found = people.get(key);
   if (!found) {
     found = api
       .contacts(address)
-      .then((list) => list.find((c) => c.email.toLowerCase() === key)?.name ?? "")
-      .catch(() => "");
-    names.set(key, found);
+      .then((list) => list.find((c) => c.email.toLowerCase() === key) ?? { email: address, name: "", written: false })
+      // Not known either way: nothing to warn about.
+      .catch(() => ({ email: address, name: "", written: true }));
+    people.set(key, found);
+    void found.then((c) => known.set(key, c.name));
   }
   return found;
 }
@@ -59,25 +64,28 @@ function initials(name: string, address: string): string {
 }
 
 /** One address as a chip: initials and the name when Tern knows one, the address on hover. */
-function Chip(props: { address: string; outside: boolean; onRemove: () => void }) {
-  const [name] = createResource(() => props.address, nameFor);
+function Chip(props: { address: string; outside: boolean; added: boolean; onRemove: () => void }) {
+  const [person] = createResource(() => props.address, personAt);
+  const name = () => person()?.name;
+  // Amber is for a surprise: somebody outside the person never wrote to, or whom Reply all brought in (idea 176).
+  const surprise = () => props.outside && (props.added || person()?.written === false);
   const [twin] = createResource(name, (n) => hasTwin(n, props.address));
   const valid = () => validAddress(props.address);
   const title = () =>
     !valid()
       ? `${props.address} does not look like an address`
       : props.outside
-        ? `${props.address}, outside your organisation`
+        ? `${props.address}, outside your organisation${props.added ? ", added by Reply all" : person()?.written === false ? ", and new to you" : ""}`
         : twin()
           ? `${props.address}: you know more than one ${name()}`
           : props.address;
   return (
-    <span class="chip" classList={{ invalid: !valid(), outside: valid() && props.outside }} title={title()}>
+    <span class="chip" classList={{ invalid: !valid(), outside: valid() && surprise() }} title={title()}>
       <span class="initials" aria-hidden="true">
         {initials(name() ?? "", props.address)}
       </span>
       <span class="who">{name() || props.address}</span>
-      <Show when={valid() && (props.outside || twin())}>
+      <Show when={valid() && (surprise() || twin())}>
         <span class="domain">{props.address.slice(props.address.lastIndexOf("@") + 1)}</span>
       </Show>
       <button type="button" tabIndex={-1} aria-label={`Remove ${props.address}`} onClick={props.onRemove}>
@@ -95,6 +103,8 @@ export function RecipientField(props: {
   ref?: (el: HTMLInputElement) => void;
   /** Whether an address is outside the sender's organisation; its chip says so. */
   outside?: (address: string) => boolean;
+  /** Whether Reply all brought the address in, rather than the person. */
+  added?: (address: string) => boolean;
   /** At the end of the row (To's Cc and Bcc buttons). */
   after?: JSX.Element;
   /** Shown while there is nobody yet. */
@@ -180,7 +190,7 @@ export function RecipientField(props: {
       <span class="label">{props.label}</span>
       <For each={props.value}>
         {(a, i) => (
-          <Chip address={a} outside={props.outside?.(a) ?? false} onRemove={() => props.onChange(props.value.filter((_, j) => j !== i()))} />
+          <Chip address={a} outside={props.outside?.(a) ?? false} added={props.added?.(a) ?? false} onRemove={() => props.onChange(props.value.filter((_, j) => j !== i()))} />
         )}
       </For>
       <input

@@ -1,8 +1,9 @@
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
-import { api } from "../api";
+import { api, type OutboxProblem } from "../api";
 import { discardProblem, restartToUpdate } from "../app/actions";
 import { exporting, stopExport } from "../app/files";
-import { refresh } from "../app/list";
+import { editProblem } from "../app/composing";
+import { go, refresh } from "../app/list";
 import { plainError } from "../plainError";
 import { problems, setReviewing, syncStates, update } from "../app/state";
 import { accountStates, badCertificate, held, late, paused, scheduled, syncButton, syncSentence } from "../app/status";
@@ -36,6 +37,14 @@ export function SyncButton() {
   const review = () => {
     setOpen(false);
     setReviewing(true);
+  };
+  /** What can be done about a refused change, the likeliest first. */
+  const fixes = (p: OutboxProblem) => {
+    const retry = (name: string) => ({ name, run: () => void api.retryProblem(p.id).then(() => refresh()) });
+    const drop = (name: string) => ({ name, run: () => void discardProblem(p.id) });
+    if (p.maybeSent) return [{ name: "Look in Sent", run: () => (setOpen(false), go({ role: "sent" })) }, retry("Send again"), drop("Leave it")];
+    const edit = { name: "Edit and send", run: () => (setOpen(false), void editProblem(p.id)) };
+    return [...(p.what.startsWith("Send") ? [edit] : []), retry("Try again"), drop("Discard")];
   };
   const count = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`);
   // "Up to date" is about the connection; with changes the server refused, those lead instead.
@@ -117,33 +126,26 @@ export function SyncButton() {
           </ul>
           <Show when={late().length || scheduled().length || held().length || problems().length}>
             <div class="sync-waiting">
-              {/* Each change the server refused, with its own Retry and Discard (idea 19). A send that may have gone
-                  out is settled in the full list, where Send again and Don't send are explained. */}
+              {/* Each change the server refused, with what puts it right first (ideas 19, 180). */}
               <Show when={problems().length}>
                 <ul class="sync-problems">
                   <For each={problems().slice(0, 3)}>
                     {(p) => (
                       <li>
                         <span class="dot" />
-                        <span class="what">
+                        <div class="what">
                           {p.what}
-                          <small title={p.lastError}>{p.maybeSent ? "It may have gone out already" : p.lastError ? plainError(p.lastError).said : `Stopped after ${p.attempts} tries`}</small>
-                        </span>
-                        <Show
-                          when={!p.maybeSent}
-                          fallback={
-                            <button type="button" class="mini" onClick={review}>
-                              Look
-                            </button>
-                          }
-                        >
-                          <button type="button" class="mini" onClick={() => void api.retryProblem(p.id).then(() => refresh())}>
-                            Retry
-                          </button>
-                          <button type="button" class="mini" onClick={() => void discardProblem(p.id)}>
-                            Discard
-                          </button>
-                        </Show>
+                          <small title={p.lastError}>{p.maybeSent ? "It may have gone out already." : p.lastError ? plainError(p.lastError).said : `Stopped after ${p.attempts} tries.`}</small>
+                          <span class="fixes">
+                            <For each={fixes(p)}>
+                              {(f) => (
+                                <button type="button" class="link" onClick={f.run}>
+                                  {f.name}
+                                </button>
+                              )}
+                            </For>
+                          </span>
+                        </div>
                       </li>
                     )}
                   </For>
@@ -192,7 +194,6 @@ export function SyncButton() {
               fallback={
                 <button
                   type="button"
-                  class="primary"
                   disabled={paused()}
                   onClick={() => {
                     syncNow();

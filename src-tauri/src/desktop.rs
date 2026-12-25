@@ -574,7 +574,7 @@ fn show_notice(app: &AppHandle, summary: String, body: String, one: bool, latest
     if one && code_in(&latest).is_some() {
         note.action("copy", "Copy code").action("copy-done", "Copy and Done");
     } else if one {
-        note.action("archive", "Archive").action("reply", "Reply");
+        note.action("archive", "Done").action("reply", "Reply");
     }
     match note.show() {
         Ok(handle) => {
@@ -686,7 +686,7 @@ fn toast(
     let text = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let buttons = match buttons {
         Buttons::Mail => {
-            r#"<actions><action content="Archive" arguments="archive"/><action content="Reply" arguments="reply"/></actions>"#
+            r#"<actions><action content="Done" arguments="archive"/><action content="Reply" arguments="reply"/></actions>"#
         }
         Buttons::Code => {
             r#"<actions><action content="Copy code" arguments="copy"/><action content="Copy and Done" arguments="copy-done"/></actions>"#

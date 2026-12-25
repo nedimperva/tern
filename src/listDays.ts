@@ -2,7 +2,7 @@
 // Yesterday, then the weekday for the rest of the week, then the month. Older mail would otherwise give a heading
 // for every day.
 
-import { daysTo } from "./times";
+import { clock, daysTo } from "./times";
 
 type Dated = { date: number; followUp?: boolean };
 
@@ -54,7 +54,6 @@ export function backGroup(back: number, now = Date.now()): string {
   return d.getFullYear() === new Date(now).getFullYear() ? month.format(d) : monthYear.format(d);
 }
 
-const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const shortDay = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 const dayMonth = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
 
@@ -64,7 +63,7 @@ export function when(seconds: number): string {
   if (seconds <= 0) return "(no date)";
   const d = new Date(seconds * 1000);
   const now = new Date();
-  if (d.toDateString() === now.toDateString()) return time.format(d);
+  if (d.toDateString() === now.toDateString()) return clock(seconds);
   const days = (now.getTime() - d.getTime()) / 86_400_000;
   if (days < 6) return shortDay.format(d);
   if (d.getFullYear() === now.getFullYear()) return dayMonth.format(d);
@@ -75,7 +74,7 @@ export function when(seconds: number): string {
 export function underHeading(seconds: number, now = Date.now()): string {
   if (seconds <= 0) return when(seconds);
   const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(seconds * 1000).setHours(0, 0, 0, 0)) / 86_400_000);
-  return days < 7 ? time.format(new Date(seconds * 1000)) : when(seconds);
+  return days < 7 ? clock(seconds) : when(seconds);
 }
 
 /** How long something has waited on you, past a day: "3 days", "2 weeks", "3 months"
@@ -89,11 +88,11 @@ export function waitedFor(seconds: number, now = Date.now()): string {
   return `${Math.floor(days / 365)} years`;
 }
 
-/** Since when a message waits, said short: "Tuesday", "yesterday", "07:52". */
+/** Since when a message waits, said short: "Tuesday", "yesterday", "7:52". */
 export function waitingSince(seconds: number): string {
   const then = new Date(seconds * 1000);
   const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(then).setHours(0, 0, 0, 0)) / 86_400_000);
-  if (days <= 0) return then.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  if (days <= 0) return clock(seconds);
   if (days === 1) return "yesterday";
   if (days < 7) return then.toLocaleDateString(undefined, { weekday: "long" });
   return then.toLocaleDateString(undefined, { day: "numeric", month: "short" });

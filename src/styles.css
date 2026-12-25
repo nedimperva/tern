@@ -89,6 +89,16 @@ button {
   padding: 6px var(--s-3);
   cursor: pointer;
 }
+/* Pressed: a little darker and smaller while the mouse is down (idea 184). `scale`, not `transform`, which some
+   buttons are placed with; a row as wide as its list only darkens. */
+button:not(:disabled):active {
+  filter: brightness(0.94);
+  scale: 0.98;
+}
+:is(.rail, .sidebar, .rows, .command-bar, .menu, .settings-page nav, .reply-end .start, .answers-list) button:not(:disabled):active,
+button.start:not(:disabled):active {
+  scale: 1;
+}
 button.primary {
   background: var(--accent);
   border-color: var(--accent);
@@ -1598,13 +1608,13 @@ button.primary kbd {
   background: var(--bg-0);
 }
 /* One quiet sentence under the last row. */
-.list-foot {
+.rows-foot {
   margin: 0;
   padding: var(--s-3) var(--s-5) var(--s-5) 40px;
   color: var(--fg-2);
   font-size: var(--t-sm);
 }
-.app.split .list-foot {
+.app.split .rows-foot {
   padding-left: 36px;
 }
 @media (hover: hover) {
@@ -1769,15 +1779,16 @@ button.primary kbd {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: var(--s-2);
+  gap: var(--s-3);
 }
 .sync-problems li {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--s-2);
 }
 .sync-problems .dot {
   background: var(--warn);
+  transform: translateY(-1px);
 }
 .sync-problems .what {
   flex: 1;
@@ -1788,20 +1799,23 @@ button.primary kbd {
 .sync-problems small {
   display: block;
   color: var(--fg-2);
-  font-size: var(--t-xs);
+  font-size: inherit;
 }
-.sync-problems .mini {
-  flex: none;
-  height: 24px;
-  padding: 0 var(--s-2);
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  background: var(--bg-0);
+/* What puts it right, as words under it; the likeliest leads in the accent (idea 180). */
+.sync-problems .fixes {
+  display: flex;
+  gap: var(--s-4);
+  margin-top: 6px;
+}
+.sync-problems .fixes .link {
   color: var(--fg-1);
-  font-size: var(--t-xs);
+  text-decoration: none;
 }
-.sync-problems .mini:hover {
-  background: var(--bg-2);
+.sync-problems .fixes .link:first-child {
+  color: var(--accent);
+}
+.sync-problems .fixes .link:hover {
+  color: var(--fg-0);
 }
 .sync-export {
   display: flex;
@@ -1831,19 +1845,23 @@ button.primary kbd {
   border-top: 1px solid var(--line);
 }
 .sync-actions button {
-  flex: 1;
-  height: 30px;
-  border: 1px solid var(--line);
+  height: 28px;
+  padding: 0 var(--s-2);
+  border: 0;
   border-radius: var(--r-md);
-  background: var(--bg-0);
+  background: none;
   color: var(--fg-1);
   font-size: var(--t-sm);
 }
-.sync-actions button:hover {
+.sync-actions button:first-child:not(.primary) {
+  margin-left: calc(var(--s-2) * -1);
+}
+.sync-actions button:hover:not(:disabled) {
   background: var(--bg-2);
+  color: var(--fg-0);
 }
 .sync-actions .primary {
-  border-color: var(--accent);
+  padding: 0 var(--s-3);
   background: var(--accent);
   color: var(--accent-fg);
   font-weight: 600;
@@ -1852,15 +1870,16 @@ button.primary kbd {
   background: var(--accent);
   filter: brightness(1.1);
 }
-.sync-actions .primary:disabled {
+.sync-actions button:disabled {
   opacity: 0.5;
 }
 
-/* The latest change and its Undo, floating at the foot of the window instead of in a strip. */
+/* The latest change and its Undo, floating at the foot of the window instead of in a strip; with a mail open, in the
+   middle of it and clear of its reply bar (idea 177, placed by Toast.tsx). */
 .float-pills {
   position: fixed;
-  left: 50%;
-  bottom: var(--s-4);
+  left: var(--pill-x, 50%);
+  bottom: var(--pill-y, var(--s-4));
   transform: translateX(-50%);
   z-index: 30;
   pointer-events: none;
@@ -3946,6 +3965,10 @@ button.fold {
   padding: var(--s-3) var(--s-4) var(--s-4);
   columns: 2 260px;
   column-gap: var(--s-5);
+}
+.sheet-body.more {
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 48px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 48px), transparent);
 }
 .keys-sheet section {
   break-inside: avoid;
@@ -10224,7 +10247,11 @@ button.link.danger {
   font-variant-numeric: tabular-nums;
 }
 .settings-content .list-row.sender-row {
-  grid-template-columns: 32px minmax(0, 1fr) 120px auto 32px;
+  grid-template-columns: 32px minmax(0, 1fr) 28px 120px auto;
+}
+/* In the middle of the row, not at its top (idea 187). */
+.settings-content .list-row .segmented {
+  align-self: center;
 }
 .sender-row .avatar {
   width: 32px;
@@ -11333,14 +11360,16 @@ button.word:hover {
   padding: 0 var(--s-4);
 }
 .ledger-head {
-  /* The rows' scrollbar takes 10 px beside them. */
-  margin-right: calc(var(--s-5) + 10px);
-  flex: none;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--bg-0);
   height: 28px;
   color: var(--fg-2);
   font-size: var(--t-sm);
 }
 .screen-list.ledger h3.day {
+  top: 28px;
   padding: 16px 40px 6px;
   color: var(--fg-0);
 }

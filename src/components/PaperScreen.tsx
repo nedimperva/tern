@@ -421,15 +421,16 @@ export function PaperScreen() {
 
       <div class="screen-body" classList={{ beside: beside() && flat().length > 0 }}>
         <div class="ledger-side">
-          <div class="ledger-head" aria-hidden="true">
-            <span>Date</span>
-            <span>From</span>
-            <span>What</span>
-            <span>Kind</span>
-            <span>Reference</span>
-            <span class="amount">Amount</span>
-          </div>
           <div class="screen-list ledger" ref={list} role="listbox" aria-label="Receipts and invoices">
+            {/* Inside what scrolls, so its columns are the rows' whatever room a scrollbar takes (idea 186). */}
+            <div class="ledger-head" aria-hidden="true">
+              <span>Date</span>
+              <span>From</span>
+              <span>What</span>
+              <span>Kind</span>
+              <span>Reference</span>
+              <span class="amount">Amount</span>
+            </div>
             <Show when={items()} fallback={<p class="quiet empty">Reading your mail…</p>}>
               <For each={groups()} fallback={<p class="quiet empty">{items()!.length ? "No paper matches these filters." : "No receipts or invoices in the last year."}</p>}>
                 {(g) => (

@@ -1,9 +1,19 @@
 import { describe, expect, it } from "vitest";
 import type { Folder } from "../api";
-import { folderTree, holds, separatorOf, unreadUnder } from "../folderTree";
+import { folderTree, holds, separatorOf, shortLabels, unreadUnder } from "../folderTree";
 
 let id = 0;
 const f = (name: string, unread = 0): Folder => ({ id: ++id, accountId: 1, name, role: "label", unread });
+
+describe("label names", () => {
+  it("are the last part of the path, whole where two end alike", () => {
+    const names = shortLabels(["Clients/Mistral", "Work", "Travel/2026", "Taxes/2026"]);
+    expect(names.get("Clients/Mistral")).toBe("Mistral");
+    expect(names.get("Work")).toBe("Work");
+    expect(names.get("Travel/2026")).toBe("Travel/2026");
+    expect(names.get("Taxes/2026")).toBe("Taxes/2026");
+  });
+});
 
 describe("folder tree", () => {
   it("nests by slash and keeps a parent that is only a prefix", () => {

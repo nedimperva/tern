@@ -5,11 +5,12 @@ import { batch, createEffect, on } from "solid-js";
 import { api, type Draft, type DraftRecord, type Mailto, type NewMail, type ReplyKind, type SendOptions, type ThreadMessage } from "../api";
 import { defaultSignature } from "../components/Compose";
 import type { PersonActions } from "../components/PersonCard";
+import { knownName } from "../components/RecipientField";
 import { takeQuote } from "../components/ConversationView";
 import { settings } from "../settings";
 import { act } from "./actions";
 import { open, shut } from "./conversation";
-import { load, loadSignatures } from "./list";
+import { load, loadSignatures, refresh } from "./list";
 import { asRow, keyOf } from "./rows";
 import {
   accounts,
@@ -31,7 +32,7 @@ import {
   settingsOpen,
   signatures,
 } from "./state";
-import { showToast, UNDO_MS } from "./toast";
+import { dropToast, showToast, UNDO_MS } from "./toast";
 import { until } from "../times";
 
 /** Compose's signature for new mail or a reply from `accountId`: the account's own for that kind, if any, with
@@ -89,6 +90,7 @@ export async function respond(m: ThreadMessage | undefined, kind: ReplyKind, onl
     from: init.from,
     to: init.to,
     cc: init.cc,
+    added: kind === "replyAll" ? [...init.to, ...init.cc].filter((a) => a.toLowerCase() !== m.fromAddr.toLowerCase()) : undefined,
     subject: init.subject,
     body: text ?? "",
     signature: signing(init.accountId, "reply", quote, kind !== "forward" && settings.signatureBelow),
@@ -163,27 +165,57 @@ export function resume(record: DraftRecord, inline = false) {
   });
 }
 
+/** A send the server refused, back in compose to be put right (its outbox work goes with it). */
+export async function editProblem(id: number) {
+  const record = await api.problemToDraft(id);
+  setReviewing(false);
+  resume(record);
+  void refresh();
+}
+
 /** Queues the message (it leaves after the undo window); with `done`, the conversation it answers is marked done. */
 export async function send(accountId: number, draft: Draft, done: boolean, draftId: number | null, options: SendOptions = {}) {
   const sending = compose();
   const answering = sending?.inline ? openRow() : null;
   setCompose(null);
+  // Undo brings the message back into compose, as it was.
+  const reopen = () => setCompose({ ...sending, accountId, ...draft, draftId, focus: "body", unsaved: true });
+  const queued = api.send(accountId, draft, settings.sendDelay, draftId, options);
+  const everything = queued.then(async (token) => [...token, ...(done && answering ? await act("archive", [answering], false) : [])]);
+  // The pill is there with the press, before the send is written down: a quick Z waits for that, then takes it back
+  // (idea 182). It can wait up to 20 s (Settings), longer than other changes.
+  const said = sendingSaid([...draft.to, ...(draft.cc ?? []), ...(draft.bcc ?? [])], options.at);
+  const pill = showToast(
+    done && answering ? `${said}, marked done` : said,
+    [],
+    undefined,
+    async () => {
+      const token = await everything.catch(() => null);
+      if (!token) return;
+      if (await api.undo(token)) reopen();
+      else showToast("Too late to undo", []);
+      void load();
+    },
+    Math.max(UNDO_MS, settings.sendDelay * 1000),
+  );
   try {
-    const token = await api.send(accountId, draft, settings.sendDelay, draftId, options);
-    const doneToken = done && answering ? await act("archive", [answering], false) : [];
-    const text = options.at
-      ? `Sends ${until(options.at)}`
-      : settings.sendDelay > 0
-        ? "Sending…"
-        : "Sent";
-    // Undo brings the message back into compose, as it was.
-    const reopen = () => setCompose({ ...sending, accountId, ...draft, draftId, focus: "body", unsaved: true });
-    // Undo send can wait up to 20 s (Settings), longer than other changes.
-    const undoMs = Math.max(UNDO_MS, settings.sendDelay * 1000);
-    showToast(done && answering ? `${text} and marked done` : text, [...token, ...doneToken], reopen, undefined, undoMs);
+    await everything;
   } catch (e) {
-    showToast(String(e), []);
+    // Nothing was queued: the words come back, or wait in Drafts when something else is being written by now.
+    dropToast(pill);
+    if (compose()) await api.saveDraft(draftId, accountId, draft, false).catch(() => null);
+    else reopen();
+    showToast(`Not sent: ${e}`, []);
   }
+}
+
+/** "Sending to Priya Nair", "Sends to Priya Nair and 2 more, Fri 8:00". */
+function sendingSaid(to: string[], at?: number | null) {
+  const first = to[0] ?? "";
+  const name = messages.find((m) => m.fromAddr.toLowerCase() === first.toLowerCase())?.fromName || knownName(first) || first;
+  const who = `${name}${to.length > 1 ? ` and ${to.length - 1} more` : ""}`;
+  if (at) return `Sends to ${who}, ${until(at)}`;
+  return `${settings.sendDelay > 0 ? "Sending" : "Sent"} to ${who}`;
 }
 
 export const composeClosed = (saved: number | null) => {

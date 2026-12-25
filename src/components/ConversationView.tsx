@@ -48,6 +48,8 @@ import { detailsSlot, setUnsubscribed, showCompanion, toggleCompanion, unsubscri
 import { unsubscribe } from "../app/actions";
 import { Details } from "./Details";
 import { logoFor } from "../logos";
+import { clock, fullClock } from "../times";
+import { labelName } from "../app/labels";
 
 /** Images the HTML shows from the message's own parts. */
 const CID = /(["'])cid:([^"']+)\1/gi;
@@ -758,7 +760,6 @@ const startOfDay = (seconds: number) => new Date(seconds * 1000).setHours(0, 0, 
 const dayName = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "short" });
 const dayNameYear = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "short", year: "numeric" });
 const shortDay = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
-const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
 /** The heading over a day's messages: "Today", "Yesterday", "Monday 26 Oct". */
 function dayHeading(seconds: number): string {
@@ -780,18 +781,11 @@ function span(from: number, to: number): string {
   return a === b ? a : `${a} – ${b}`;
 }
 
-const fullDate = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-const fullDateYear = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 const relative = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-
-function full(seconds: number): string {
-  const d = new Date(seconds * 1000);
-  return (d.getFullYear() === new Date().getFullYear() ? fullDate : fullDateYear).format(d);
-}
 
 /** An open message's time: just the clock today, the day and clock before that. */
 function stamp(seconds: number): string {
-  return startOfDay(seconds) === startOfDay(Date.now() / 1000) ? clock.format(new Date(seconds * 1000)) : full(seconds);
+  return startOfDay(seconds) === startOfDay(Date.now() / 1000) ? clock(seconds) : fullClock(seconds);
 }
 
 /** How long ago, within the last month; older mail shows its date. */
@@ -1051,8 +1045,8 @@ export function ConversationView(props: {
     <div class="labels">
       <For each={props.labels}>
         {(l) => (
-          <span class="label-chip" style={{ "--label": labelColour(l) }}>
-            {l}
+          <span class="label-chip" style={{ "--label": labelColour(l) }} title={l}>
+            {labelName(l)}
           </span>
         )}
       </For>
@@ -1324,7 +1318,7 @@ export function ConversationView(props: {
   /** In a thread, whose message the head is over: "Alan Turing · 12:56 PM · 2 of 3" (idea 91). */
   const whereAt = () => {
     const m = props.messages[at()];
-    return m ? `${name(m)} · ${clock.format(new Date(m.date * 1000))} · ${at() + 1} of ${props.messages.length}` : "";
+    return m ? `${name(m)} · ${clock(m.date)} · ${at() + 1} of ${props.messages.length}` : "";
   };
   onMount(() => {
     const pane = title.closest(".conversation-pane");
@@ -1552,7 +1546,7 @@ export function ConversationView(props: {
                                     </li>
                                   ) : (
                                     <li>
-                                      <button type="button" title={full(t.date)} onClick={() => (setAllLines(true), jumpTo(t.id))}>
+                                      <button type="button" title={fullClock(t.date)} onClick={() => (setAllLines(true), jumpTo(t.id))}>
                                         <span class="who">{props.mine(t.fromAddr) ? "You" : t.fromName || t.fromAddr}</span>
                                         <span class="what">
                                           <Show when={ownSubject(t)}>
@@ -1610,7 +1604,7 @@ export function ConversationView(props: {
                           </span>
                         </Show>
                         {/* The day is in the heading above, or under the subject. */}
-                        <time title={`${full(m.date)} · ${ago(m.date)}`}>{clock.format(new Date(m.date * 1000))}</time>
+                        <time title={`${fullClock(m.date)} · ${ago(m.date)}`}>{clock(m.date)}</time>
                       </header>
                       <Show when={open()}>
                         <div class="body">
@@ -1648,7 +1642,7 @@ export function ConversationView(props: {
                   </div>
                 </div>
                 {/* How long ago on hover (idea 95). */}
-                <time title={`${full(m().date)} · ${ago(m().date)}`}>{stamp(m().date)}</time>
+                <time title={`${fullClock(m().date)} · ${ago(m().date)}`}>{stamp(m().date)}</time>
               </div>
               <div class="body">
                 <MessageBody

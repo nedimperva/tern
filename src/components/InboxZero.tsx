@@ -16,6 +16,7 @@ import {
   streak,
   thisWeek,
 } from "../zero";
+import { clock } from "../times";
 
 /** Tern's tern, the app icon's facets: flying, or sitting on the shore. */
 function Tern(props: { at: string; opacity?: number }) {
@@ -98,7 +99,7 @@ export function InboxZero(props: { accounts: Account[] }) {
   const [now, setNow] = createSignal(new Date());
   const timer = window.setInterval(() => setNow(new Date()), 30_000);
   onCleanup(() => clearInterval(timer));
-  const time = () => now().toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const time = () => clock(now().getTime() / 1000);
   // The week's mail, for the tide report; read once, and only for that scene.
   const [arrived, setArrived] = createSignal<number[]>([]);
   if (sceneFor(now()) === "report") void api.arrivals(weekStart(now())).then(setArrived, () => {});

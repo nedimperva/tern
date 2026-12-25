@@ -741,7 +741,7 @@ function TaskBox(props: { draft: TaskDraft; accountId: number }) {
   );
 }
 
-/** A list's own section: archive the issues never opened, or leave the list. */
+/** A list's own section: the issues never opened done, or leave the list. */
 function Tidy(props: { facts: PersonFacts; leave: boolean }) {
   const [gone, setGone] = createSignal(false);
   const archive = async () => {
@@ -749,7 +749,7 @@ function Tidy(props: { facts: PersonFacts; leave: boolean }) {
     setGone(true);
     try {
       const applied = await api.applyConversations(ids, "archive", { role: "inbox" });
-      showToast(ids.length === 1 ? "Archived 1 unopened issue" : `Archived ${ids.length} unopened issues`, applied.token, () => setGone(false));
+      showToast(ids.length === 1 ? "Done: 1 unopened issue" : `Done: ${ids.length} unopened issues`, applied.token, () => setGone(false));
     } catch (e) {
       setGone(false);
       showToast(String(e), []);
@@ -761,7 +761,7 @@ function Tidy(props: { facts: PersonFacts; leave: boolean }) {
       <div class="rows">
         <Show when={props.facts.unopened.length > 1 && !gone()}>
           <button type="button" class="tidy" onClick={() => void archive()}>
-            <span class="name">Archive the {props.facts.unopened.length} unopened</span>
+            <span class="name">Mark the {props.facts.unopened.length} unopened done</span>
             <span class="quiet">Out of the inbox; Z undoes it</span>
           </button>
         </Show>
@@ -1077,7 +1077,8 @@ const FIRST_FILES = 8;
 function Files(props: { messages: ThreadMessage[]; sender: (m: ThreadMessage) => string; email: string | null; first: string }) {
   const here = createMemo(() => props.messages.flatMap((m) => filesOf(m).map(({ file: a, index }) => ({ m, a, index }))).reverse());
   const [theirs, setTheirs] = createSignal<PersonFile[]>([]);
-  // null: the default, this conversation's files when it has any.
+  // null: the default, this conversation's files. Without any, one line opens the older ones: unasked, they pushed
+  // Recent out of sight (idea 181).
   const [wide, setWide] = createSignal<boolean | null>(null);
   const [kind, setKind] = createSignal("all");
   const [more, setMore] = createSignal(false);
@@ -1090,7 +1091,7 @@ function Files(props: { messages: ThreadMessage[]; sender: (m: ThreadMessage) =>
       },
     ),
   );
-  const all = () => wide() ?? !here().length;
+  const all = () => wide() ?? false;
   const kinds = createMemo(() => {
     const n = new Map<string, number>();
     for (const f of theirs()) n.set(kindOf(f.name, f.mime)[1], (n.get(kindOf(f.name, f.mime)[1]) ?? 0) + 1);
@@ -1127,10 +1128,12 @@ function Files(props: { messages: ThreadMessage[]; sender: (m: ThreadMessage) =>
           <h2>Files</h2>
           <Show when={theirs().length > here().length}>
             <fieldset class="which" aria-label="Which files">
-              <button type="button" aria-pressed={!all()} disabled={!here().length} onClick={() => setWide(false)}>
-                Here {here().length}
-              </button>
-              <button type="button" aria-pressed={all()} onClick={() => setWide(true)}>
+              <Show when={here().length}>
+                <button type="button" aria-pressed={!all()} onClick={() => setWide(false)}>
+                  Here {here().length}
+                </button>
+              </Show>
+              <button type="button" aria-pressed={all()} onClick={() => setWide(here().length ? true : !all())}>
                 With {props.first} {theirs().length}
               </button>
             </fieldset>
@@ -1139,11 +1142,13 @@ function Files(props: { messages: ThreadMessage[]; sender: (m: ThreadMessage) =>
         <Show
           when={all() && theirs().length > here().length}
           fallback={
-            <div class="rows">
+            <Show when={here().length}>
+              <div class="rows">
               <For each={here()}>
                 {(f) => row(kindOf(f.a.name, f.a.mime), f.a.name, kb(f.a.size), `${props.sender(f.m)}, ${when(f.m.date)}`, () => setViewing({ message: f.m, index: f.index }))}
               </For>
-            </div>
+              </div>
+            </Show>
           }
         >
           <Show when={kinds().length > 1}>

@@ -3224,7 +3224,7 @@ fn waiting_lists_conversations_the_person_wrote_last_in() {
     let since = now() - 90 * 86_400;
     let got = store.waiting_candidates(since).unwrap();
     assert_eq!(got.iter().map(|w| w.thread.latest.subject.as_str()).collect::<Vec<_>>(), ["asked"]);
-    assert_eq!(got[0].to, [Contact { email: "ada@example.com".into(), name: "Ada".into() }]);
+    assert_eq!(got[0].to, [Contact { email: "ada@example.com".into(), name: "Ada".into(), written: true }]);
     assert_eq!((got[0].text.as_str(), got[0].remind), ("body of asked", None));
 
     // A reminder set later, moved, seen on old conversations too, and taken off.

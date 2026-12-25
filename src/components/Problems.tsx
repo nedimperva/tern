@@ -25,6 +25,8 @@ export function ProblemsDialog(props: {
   onDiscard: (id: number) => void;
   /** Opens a refused send in compose as a draft, to fix and send again. */
   onEdit: (id: number) => void;
+  /** Goes to Sent, to see whether a send that may have gone out did. */
+  onLookInSent: (p: OutboxProblem) => void;
   onClose: () => void;
 }) {
   const onKey = (e: KeyboardEvent) => {
@@ -37,7 +39,7 @@ export function ProblemsDialog(props: {
   onCleanup(() => window.removeEventListener("keydown", onKey, true));
 
   const waitingNote = (w: OutboxWaiting) => {
-    if (w.held) return `Was due ${new Date(w.notBefore * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}, while Tern was closed. Send it now, or edit it.`;
+    if (w.held) return `Was due ${until(w.notBefore)}, while Tern was closed. Send it now, or edit it.`;
     if (w.sending) return "Going out now";
     if (props.offline) return "Goes out when the connection is back";
     if (w.attempts === 0) return "Goes out in a moment";
@@ -52,7 +54,7 @@ export function ProblemsDialog(props: {
         <Show when={props.problems.length || (!props.waiting.length && !props.scheduled.length)}>
           <h2>Changes that didn't go through</h2>
           <p class="note">
-            Tern stopped trying these. Retry sends one again; Discard drops it and puts your mailbox back as it was.
+            Tern stopped trying these. Try again sends one as it is; Discard drops it and puts your mailbox back as it was.
           </p>
           <For each={props.problems} fallback={<p class="note">Nothing left to review.</p>}>
             {(p) => (
@@ -71,11 +73,14 @@ export function ProblemsDialog(props: {
                   </span>
                 </div>
                 <Show when={p.what.startsWith("Send") && !p.maybeSent}>
-                  <button onClick={() => props.onEdit(p.id)}>Edit</button>
+                  <button class="first" onClick={() => props.onEdit(p.id)}>Edit and send</button>
                 </Show>
-                <button onClick={() => props.onRetry(p.id)}>{p.maybeSent ? "Send again" : "Retry"}</button>
+                <Show when={p.maybeSent}>
+                  <button class="first" onClick={() => props.onLookInSent(p)}>Look in Sent</button>
+                </Show>
+                <button onClick={() => props.onRetry(p.id)}>{p.maybeSent ? "Send again" : "Try again"}</button>
                 <button class="danger" onClick={() => props.onDiscard(p.id)}>
-                  {p.maybeSent ? "Don't send" : "Discard"}
+                  {p.maybeSent ? "Leave it" : "Discard"}
                 </button>
               </div>
             )}
@@ -93,8 +98,8 @@ export function ProblemsDialog(props: {
                 <div class="what">
                   <strong>{w.what}</strong>
                   <Show when={w.lastError}>
-                    <span class="error" title={w.lastError}>
-                      {w.lastError}
+                    <span class="said" title={w.lastError}>
+                      {plainError(w.lastError).said}
                     </span>
                   </Show>
                   <span class="note">{waitingNote(w)}</span>

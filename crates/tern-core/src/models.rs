@@ -557,6 +557,8 @@ impl Draft {
 pub struct Contact {
     pub email: String,
     pub name: String,
+    /// The person has written to them before: compose marks an outsider only when they have not (idea 176).
+    pub written: bool,
 }
 
 /// What Tern knows about a person, for the card on their name in a conversation.

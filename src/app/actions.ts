@@ -37,7 +37,7 @@ import { remember } from "./recent";
 import { until } from "../times";
 
 const DONE: Record<Exclude<Action, object>, string> = {
-  archive: "Archived",
+  archive: "Done",
   trash: "Moved to Trash",
   junk: "Marked as spam",
   inbox: "Moved to Inbox",

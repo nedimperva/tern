@@ -120,6 +120,7 @@ async function show(row: ThreadRow, matched: boolean) {
     setExpanded(open);
     setMessageFocus(at >= 0 ? at : Math.max(0, found.length - 1));
   });
+  if (at < 0 && found.length > 1) startAtNewest(found[found.length - 1].id);
   if (at >= 0 && at < found.length - 1) {
     const id = found[at].id;
     requestAnimationFrame(() => document.querySelector(`.conversation [data-message="${id}"]`)?.scrollIntoView({ block: "start" }));
@@ -129,6 +130,24 @@ async function show(row: ThreadRow, matched: boolean) {
       if (openRow() === row) void act("markRead", [row], false);
     }, settings.readAfterMs);
   }
+}
+
+/** Room for the newest mail when a conversation opens, in pixels. */
+const NEWEST = 260;
+
+/** In a short window the brief and the older lines fill the pane, and the new mail started below it: the pane opens
+ * scrolled just far enough to show it, with the rest right above (idea 175). */
+function startAtNewest(id: number) {
+  const pane = document.querySelector<HTMLElement>(".conversation-pane");
+  const mail = pane?.querySelector(`.conversation [data-message="${id}"]`);
+  if (!pane || !mail) return;
+  pane.scrollTop = 0;
+  const box = pane.getBoundingClientRect();
+  const foot = pane.querySelector(".reply-end")?.getBoundingClientRect();
+  const room = (foot?.height ? Math.min(foot.top, box.bottom) : box.bottom) - box.top;
+  const top = mail.getBoundingClientRect().top - box.top;
+  const past = top + Math.min(NEWEST, room * 0.55) - room;
+  if (past > 0) pane.scrollTop = past;
 }
 
 /** Closes the open mail for something else (a search), without going back to the screen it came from. */

@@ -213,7 +213,7 @@ export type SenderVolume = {
   other: boolean;
 };
 /** Someone to write to, from the mail on this computer. */
-export type Contact = { email: string; name: string };
+export type Contact = { email: string; name: string; /** The person has written to them before. */ written?: boolean };
 export type ContactCard = { email: string; name: string; sent: number; received: number; recent: MessageRow[] };
 /** The companion's facts about a person, from this computer. */
 export type PersonFacts = {
@@ -1725,9 +1725,9 @@ function fake(): Api {
     },
     contacts: async (query) => {
       const q = query.toLowerCase();
-      const people = names.map((n) => ({ name: n, email: `${n.toLowerCase().replace(/\s/g, ".")}@example.com` }));
+      const people = names.map((n) => ({ name: n, email: `${n.toLowerCase().replace(/\s/g, ".")}@example.com`, written: true }));
       // Two people with one name, to try the chip that names the domain (idea 125).
-      people.push({ name: "Ada Lovelace", email: "ada@analytical.engine" });
+      people.push({ name: "Ada Lovelace", email: "ada@analytical.engine", written: false });
       return q ? people.filter((p) => p.email.startsWith(q) || p.name.toLowerCase().split(" ").some((w) => w.startsWith(q))).slice(0, 5) : [];
     },
     contactCard: async (email) => {

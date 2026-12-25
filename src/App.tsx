@@ -40,7 +40,7 @@ import {
   reply,
   replyToMail,
   respond,
-  resume,
+  editProblem,
   send,
   watchCompose,
 } from "./app/composing";
@@ -420,7 +420,8 @@ function Main() {
           }
           onRetry={(id) => void api.retryProblem(id).then(() => refresh())}
           onDiscard={(id) => void discardProblem(id)}
-          onEdit={(id) => void api.problemToDraft(id).then((record) => (setReviewing(false), resume(record), refresh()))}
+          onEdit={(id) => void editProblem(id)}
+          onLookInSent={() => batch(() => (setReviewing(false), go({ role: "sent" })))}
           onClose={() => setReviewing(false)}
         />
       </Show>

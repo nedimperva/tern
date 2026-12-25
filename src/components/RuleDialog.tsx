@@ -235,7 +235,7 @@ export function RuleDialog(props: { mail: MessageRow; /** The rule to change; el
                   <Show when={c().inbox.length && does()}>
                     <label class="now">
                       <input type="checkbox" checked={now()} onChange={(e) => setNow(e.currentTarget.checked)} />
-                      {`${rule().place === "inbox" ? "Do this to" : rule().place === "archive" ? "Archive" : "Move"} the ${c().inbox.length === 1 ? "one" : c().inbox.length.toLocaleString()} in the inbox now too`}
+                      {`${rule().place === "inbox" ? "Do this to" : rule().place === "archive" ? "Mark" : "Move"} the ${c().inbox.length === 1 ? "one" : c().inbox.length.toLocaleString()} in the inbox now${rule().place === "archive" ? " done" : ""} too`}
                     </label>
                   </Show>
                 </>
