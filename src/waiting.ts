@@ -3,6 +3,7 @@
 // Bosnian/Croatian/Serbian like `facts.ts`. Plain functions, unit-tested in src/test/waiting.test.ts.
 
 import type { Contact, WaitingMail } from "./api";
+import { callName, isCompany } from "./names";
 import { own, sentences } from "./promises";
 
 export type Waiting = WaitingMail & { ask: string | null };
@@ -14,6 +15,9 @@ export const WAITING_DAYS = 60;
 const PLEASANTRY = /^(how are you|how's it going|how is it going|what's up|kako (si|ste)|šta ima|sta ima|all good|sve ok)/i;
 const ROBOT = /(^|[.+_-])(no-?reply|do-?not-?reply|unsubscribe|bounce|mailer-daemon|notifications?)([.+_@-]|$)/i;
 
+/** An address no person reads. */
+export const isRobot = (addr: string) => ROBOT.test(addr);
+
 /** The last thing a mail asks: its last question, else its last "please". */
 export function askedIn(text: string): string | null {
   const said = sentences(own(text), 8).reverse();
@@ -24,6 +28,14 @@ export function askedIn(text: string): string | null {
   );
 }
 
+/** Where the question stands in the mail it was read from, whose lines may break inside it. */
+export function askAt(text: string, ask: string | null): { before: string; said: string; after: string } | null {
+  if (!ask) return null;
+  const words = ask.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const found = new RegExp(words.join("\\s+"), "u").exec(text);
+  return found && { before: text.slice(0, found.index), said: found[0], after: text.slice(found.index + found[0].length) };
+}
+
 /** What "Let it go" keeps: this very mail, so writing again in the conversation counts anew. */
 export const waitingKey = (w: { accountId: number; threadId: string; date: number }) => `${w.accountId}:${w.threadId}:${w.date}`;
 
@@ -31,7 +43,7 @@ export const waitingKey = (w: { accountId: number; threadId: string; date: numbe
 export function waitingIn(mails: WaitingMail[], letGo: ReadonlySet<string>, now: number): Waiting[] {
   return mails
     .map((m) => ({ ...m, ask: askedIn(m.text) }))
-    .filter((m) => !letGo.has(waitingKey(m)) && !m.to.every((p) => ROBOT.test(p.email)))
+    .filter((m) => !letGo.has(waitingKey(m)) && !m.to.every((p) => isRobot(p.email)))
     .filter((m) => m.remind != null || (m.ask !== null && now - m.date >= DAY && now - m.date < WAITING_DAYS * DAY));
 }
 
@@ -52,7 +64,8 @@ const LOCAL = /[čćšžđ]|(?<![\p{L}\p{N}])(li|možeš|mozes|možete|mozete|mo
 /** The mail is in Bosnian, Croatian or Serbian, so the nudge is too. */
 export const isLocal = (text: string) => LOCAL.test(text);
 
-const firstName = (p: Contact) => (p.name.includes("@") ? "" : p.name.trim().split(/\s+/)[0]?.replace(/,$/, "")) ?? "";
+// A company gets no "Hi Cloud".
+const firstName = (p: Contact) => (!p.name || p.name.includes("@") || isCompany(p.name, p.email) ? "" : callName(p.name, p.email));
 
 /** Short, kind and easy to answer: three to pick from. */
 export function nudges(to: Contact[], text: string): string[] {

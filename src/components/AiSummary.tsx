@@ -2,10 +2,9 @@ import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
 import { api, type AiFact, type AiSummary as Summary, type ThreadMessage } from "../api";
 import { summons } from "../ai";
 import type { Facts } from "../facts";
-import { promisesIn } from "../promises";
 import { settings } from "../settings";
-import { dayWord, startTask, taskRows, todoistOn } from "../app/tasks";
-import { snoozeFor, whenSaid } from "./Details";
+import { pledgesOf, startTask, taskOf, taskRows, todoistOn } from "../app/tasks";
+import { snoozeFor, wantedSaid, whenSaid } from "./Details";
 import { Icon } from "./Icon";
 
 type Action = { name: string; run: () => void; primary?: boolean };
@@ -47,7 +46,7 @@ export function Brief(props: {
       for (const f of s.facts) out.push(aiRow(f));
     } else {
       // Asked of you by someone else, not ticked off in the companion: the newest two.
-      const asked = promisesIn(props.messages, props.mine).filter((p) => p.yours && p.who !== "You" && !settings.promisesDone.includes(p.key));
+      const asked = pledgesOf(props.messages, props.mine).filter((p) => p.yours && p.who !== "You" && !settings.promisesDone.includes(p.key));
       for (const p of asked.slice(-2)) {
         const m = props.messages.find((x) => x.id === p.message);
         out.push({
@@ -57,7 +56,7 @@ export function Brief(props: {
           text: m === last() ? p.text : `${p.who}: ${p.text}`,
           actions: [
             ...(m ? [{ name: "Answer", run: () => props.onReply(m), primary: true }] : []),
-            ...task(p.text, p.due ? dayWord(p.due) : "", p.key),
+            ...task(taskOf(p, props.messages).title, taskOf(p, props.messages).due, p.key),
             ...(m === last() ? [] : [{ name: "Show", run: () => props.onJump(p.message) }]),
           ],
         });
@@ -76,9 +75,9 @@ export function Brief(props: {
       {
         tag: day ? "The day" : "The place",
         tone: day ? "day" : "plain",
-        text: [day && whenSaid(day), where].filter(Boolean).join(", "),
+        text: [day && (day.by ? wantedSaid(day) : whenSaid(day)), where].filter(Boolean).join(", "),
         actions: [
-          ...(day ? [{ name: "Snooze till then", run: () => props.onSnooze(snoozeFor(day)) }] : []),
+          ...(day ? [{ name: day.by && day.allDay ? "Snooze to the morning" : "Snooze till then", run: () => props.onSnooze(snoozeFor(day)) }] : []),
           ...(where ? [{ name: "Map", run: () => api.openUrl(`https://www.openstreetmap.org/search?query=${encodeURIComponent(where)}`) }] : []),
         ],
       },

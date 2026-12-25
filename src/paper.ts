@@ -155,6 +155,19 @@ export function moneyText(amount: number, currency: string): string {
   }
 }
 
+/** Whether a later receipt or payment from the same sender settles this bill: the same reference, or the same sum. */
+export function paidLater(bill: { from: string; date: number; paper: Paper }, all: { from: string; date: number; paper: Paper }[]): boolean {
+  return all.some(
+    (o) =>
+      (o.paper.kind === "Receipt" || o.paper.kind === "Payment") &&
+      o.from === bill.from &&
+      o.date > bill.date &&
+      (o.paper.reference && bill.paper.reference
+        ? o.paper.reference === bill.paper.reference
+        : o.paper.amount != null && o.paper.amount === bill.paper.amount && o.paper.currency === bill.paper.currency),
+  );
+}
+
 /** The rows as CSV, for a spreadsheet or the accountant. */
 export function toCsv(rows: { date: number; from: string; subject: string; paper: Paper }[]): string {
   const cell = (v: string | number | null) => {

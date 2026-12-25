@@ -22,7 +22,6 @@ import { fillSnippet } from "../snippets";
 import { attachmentWords, domainOf, mentionsAttachment, outside } from "../attachmentWords";
 import { colourOf } from "../colours";
 import { aiOn, settings } from "../settings";
-import { until } from "./ConversationRow";
 import { SnoozePicker } from "./SnoozePicker";
 import type { SnippetSource } from "./Editor";
 import { Icon } from "./Icon";
@@ -34,6 +33,7 @@ import { HtmlFrame } from "./HtmlFrame";
 // The editor is a chunk of its own (ProseMirror is most of its weight); App loads it once the list is up.
 const Editor = lazy(() => import("./Editor").then((m) => ({ default: m.Editor })));
 import { RecipientField, splitAddresses, validAddress } from "./RecipientField";
+import { until } from "../times";
 
 export type ComposeInit = {
   accountId?: number;

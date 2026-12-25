@@ -137,7 +137,7 @@ export const bindings = (): Binding[] => [
           run: () => {
             const s = suggestTask(messages, isMine);
             const last = messages[messages.length - 1];
-            if (last) startTask(last.id, s.title, s.due);
+            if (last) startTask(last.id, s.title, s.due, s.source);
           },
         },
       ]
@@ -272,7 +272,7 @@ export const menu = (all: Binding[]) => {
 /** A rule from this mail: the dialog, not a key, since it is made once and then forgotten. */
 const fromNowOn = (): MenuItem[] => {
   const r = senderHere();
-  return r ? [{ name: `From now on, for mail like this…`, run: () => setRuleFor(r) }] : [];
+  return r ? [{ name: `From now on, for mail like this…`, run: () => setRuleFor({ mail: r }) }] : [];
 };
 
 /** Block the sender, or everyone at their domain: in the menu and the palette, with no key (`B` reads). */

@@ -2,28 +2,17 @@ import { createSignal, For, Show } from "solid-js";
 import { oneTimeCode } from "../facts";
 import { litPieces } from "../hits";
 import { underHeading, when } from "../listDays";
+import { callName } from "../names";
+import { clock, daysTo, until } from "../times";
 import { Icon } from "./Icon";
 import type { ThreadRow } from "../api";
 import { labelColour } from "../colours";
 
-const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-
-const dayTime = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
-const dateTime = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-
-/** When a snoozed conversation comes back: the time today, weekday and time this week, else the date and time. */
-export function until(seconds: number): string {
-  const d = new Date(seconds * 1000);
-  const days = (d.getTime() - Date.now()) / 86_400_000;
-  if (d.toDateString() === new Date().toDateString()) return time.format(d);
-  return days < 6 ? dayTime.format(d) : dateTime.format(d);
-}
-
-/** "Ana Rossi" alone, or first names when several wrote: "Ana, Tom, me". */
+/** "Ana Rossi" alone, or what to call each when several wrote: "Ana, Tom, me". */
 export function participants(row: ThreadRow): string {
   const names = row.participants.length ? row.participants : [row.fromName || row.fromAddr];
   if (names.length === 1) return names[0];
-  return names.map((n) => (n.includes("@") ? n.split("@")[0] : n.split(" ")[0])).join(", ");
+  return names.map((n) => callName(n)).join(", ");
 }
 
 /** Text with the words searched for marked. */
@@ -224,7 +213,8 @@ export function ConversationRow(props: {
         {(due) => (
           <span class="date snoozed" title="Snoozed until then">
             <Icon name="clock" size={12} />
-            {until(due())}
+            {/* Under Today and Tomorrow the heading has the day. */}
+            {props.dated && daysTo(due()) <= 1 ? clock(due()) : until(due())}
           </span>
         )}
       </Show>

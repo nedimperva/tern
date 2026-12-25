@@ -10,6 +10,7 @@ import { PointerMenu } from "./ActionMenu";
 import { keyOf, rowKey } from "../app/rows";
 import { dropSearchChip, setSearchWords, splitSearch, toggleSearchFilter } from "../searchTokens";
 import {
+  putAway,
   accounts,
   docked,
   focus,
@@ -41,7 +42,7 @@ import { SyncButton } from "./SyncButton";
 import { InboxZero } from "./InboxZero";
 import { rowId } from "../motion";
 import { VirtualList } from "./VirtualList";
-import { dayHeading } from "../listDays";
+import { backGroup, dayHeading } from "../listDays";
 
 /** The height of a day heading in the list. */
 const DAY_HEADING = 30;
@@ -166,6 +167,14 @@ export function ListPane(props: {
   const growing = () => searchFocused() || searching();
   // Day headings in the full-width list where rows run newest first by date; not in the narrow column beside a
   // conversation, search results, Snoozed (sorted by when they come back) or New people (a row per person).
+  /** How many are put away here, as the sidebar says it. */
+  const kept = () => (searching() ? 0 : role() === "snoozed" ? putAway()[0] : role() === "later" ? putAway()[1] : 0);
+  /** Snoozed mail stands under the day it returns, not the day it came. */
+  const returning = () => !searching() && role() === "snoozed";
+  const backHeading = (row: ThreadRow, above: ThreadRow | undefined) => {
+    const day = row.snoozedUntil == null ? null : backGroup(row.snoozedUntil);
+    return day && (!above?.snoozedUntil || backGroup(above.snoozedUntil) !== day) ? day : null;
+  };
   const dated = () => !props.split && !searching() && !["snoozed", "new_people", "later"].includes(role());
   /** Some row has a label, so the rows keep a column for them and every snippet stops at the same place. */
   const labelled = createMemo(() => rows().some((r) => r.labels?.length));
@@ -266,7 +275,15 @@ export function ListPane(props: {
   const Head = () => (
     <div class="list-head" classList={{ growing: growing() }}>
       <Show when={!growing()}>
-      <Show when={splitIndex() >= 0 && !searching()} fallback={<h2>{title()}</h2>}>
+        <Show
+          when={splitIndex() >= 0 && !searching()}
+          fallback={
+            <h2>
+              {title()}
+              <Show when={kept()}>{(n) => <span class="count">{n()}</span>}</Show>
+            </h2>
+          }
+        >
           <div class="splits" role="tablist" aria-label="Inbox views">
             <For each={SPLITS()}>
               {(s, i) => (
@@ -455,7 +472,7 @@ export function ListPane(props: {
           label={searching() ? `Search results for ${query()}` : title()}
           activeId={rows()[focus()] ? rowId(rows()[focus()]) : undefined}
           onEnd={loadMore}
-          heading={dated() ? (row, above) => dayHeading(row, above) : ranked() ? bestHeading : undefined}
+          heading={returning() ? backHeading : dated() ? (row, above) => dayHeading(row, above) : ranked() ? bestHeading : undefined}
           headingHeight={DAY_HEADING}
           resetKey={listed()}
         >
@@ -465,7 +482,7 @@ export function ListPane(props: {
               focused={index() === focus()}
               selected={selection().has(rowKey(row))}
               narrow={props.split}
-              dated={dated()}
+              dated={dated() || returning()}
               needsYou={props.needsYou.has(keyOf(row))}
               hits={props.hits}
               account={accountOf(row)}

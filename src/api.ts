@@ -3,6 +3,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { Certificate } from "./certificate";
 import { codeAsHtml } from "./htmlSignature";
 import type { BackupData } from "./backup";
 
@@ -305,7 +306,9 @@ export type ThreadRow = MessageRow & {
   best?: boolean;
 };
 /** Where an account's sync stands. */
-export type SyncState = "connecting" | "syncing" | "idle" | "offline" | "auth-failed" | "paused";
+export type SyncState = "connecting" | "syncing" | "idle" | "offline" | "certificate" | "auth-failed" | "paused";
+/** That, with the server's certificate when it was refused ("certificate"). */
+export type SyncReport = { state: SyncState; certificate: Certificate | null };
 /** "junk" marks spam; "inbox" is Mark Not Done; `moveTo` takes a folder id (folders of other accounts are skipped). */
 export type Action =
   | "archive"
@@ -620,6 +623,8 @@ export interface Api {
   senderChoices(): Promise<SenderChoice[]>;
   /** How many people wait in New people (the screener). */
   newPeople(): Promise<number>;
+  /** How many conversations are snoozed, and how many are on the Read later shelf. */
+  putAway(): Promise<[number, number]>;
   /** Queues the one-click unsubscribe this message offers, with the usual undo. Null when it offers none. */
   unsubscribe(id: number): Promise<number[] | null>;
   /** Unread messages in [Important, Other]. */
@@ -719,11 +724,11 @@ export interface Api {
   settings(): Promise<Record<string, unknown>>;
   setSetting(key: string, value: unknown): Promise<void>;
   /** Each account's sync state as last reported; `onSyncState` has the changes after that. */
-  syncStates(): Promise<Record<number, SyncState>>;
+  syncStates(): Promise<Record<number, SyncReport>>;
   syncProgress(): Promise<SyncProgress[]>;
   /** The person opened this folder: check it on the server now. */
   checkFolder(id: number): Promise<void>;
-  onSyncState(f: (accountId: number, state: SyncState) => void): void;
+  onSyncState(f: (accountId: number, report: SyncReport) => void): void;
   openUrl(url: string): void;
   /** The version, the log file, and the details a bug report needs (no addresses). */
   about(): Promise<About>;
@@ -977,6 +982,7 @@ const tauri: Api = {
   setSender: (accountId, addr, choice) => invoke("set_sender", { accountId, addr, choice }),
   senderChoices: () => invoke("sender_choices"),
   newPeople: () => invoke("new_people"),
+  putAway: () => invoke("put_away"),
   unsubscribe: (id) => invoke("unsubscribe", { id }),
   splitUnread: () => invoke("split_unread"),
   snooze: (ids, due) => invoke("snooze", { ids, due }),
@@ -1010,7 +1016,7 @@ const tauri: Api = {
   setSetting: (key, value) => invoke("set_setting", { key, value }),
   checkFolder: (id) => invoke("check_folder", { id }),
   onSyncState: (f) =>
-    void listen<{ accountId: number; state: SyncState }>("sync-state", (e) => f(e.payload.accountId, e.payload.state)),
+    void listen<{ accountId: number } & SyncReport>("sync-state", (e) => f(e.payload.accountId, e.payload)),
   openUrl: (url) => void import("@tauri-apps/plugin-opener").then((m) => m.openUrl(url)),
   about: () => invoke("about"),
   openLogs: () => invoke("open_logs"),
@@ -1165,6 +1171,12 @@ function fake(): Api {
     33: { from: "Alan Turing", subject: "Numbers for the board", body: `Hello,\n\nThe first draft is attached. I'll send the final sheet by ${weekdayIn(5)}.\n\nAlan` },
     38: { from: "Cloud Host", subject: "Your subscription renewal", body: `Hello,\n\nYour Cloud Host plan renews on ${dayIn(23)}.\nTotal: $19.00\n\nNothing to do on your side.` },
   };
+  // Companies write from a role at their own domain, as they do; people from a name.
+  const COMPANIES = new Set(["Example Accounts", "Corner Coffee", "Rail Example", "Cloud Host", "Bookshop"]);
+  const addrOf = (name: string) => {
+    const dashed = name.toLowerCase().replace(/\s/g, COMPANIES.has(name) ? "-" : ".");
+    return COMPANIES.has(name) ? `hello@${dashed}.example` : `${dashed}@example.com`;
+  };
   let messages: ThreadMessage[] = Array.from({ length: size }, (_, i) => {
     // A sign-in code (idea 114) and a few receipts (idea 115) among the rest, each a conversation of its own.
     const special = SPECIAL[i];
@@ -1191,7 +1203,7 @@ function fake(): Api {
       threadId: location.hash === "#long" ? `t${i - (i % 10)}` : i % 5 < 3 ? `t${i - (i % 5)}` : `t${i}`,
       subject,
       fromName: name,
-      fromAddr: `${name.toLowerCase().replace(/\s/g, ".")}@example.com`,
+      fromAddr: addrOf(name),
       date: i === 8 ? now - 240 : now - i * 1700,
       snippet: body.replace(/\s+/g, " ").slice(special ? 0 : 4, 150),
       seen: i % 4 !== 0,
@@ -1230,10 +1242,10 @@ function fake(): Api {
     ["alan.turing", "Numbers for the board", "Alan, thanks for these. Are these before or after tax?", 4],
     ["grace.hopper", "Design review", "Hi Grace,\n\nShall I book Studio 4 for the afternoon?", 3],
     ["ada.lovelace", "Slike s radionice", "Zdravo Ada,\n\nMogu li iskoristiti treću sliku na našoj stranici?\n\nHvala", 2],
-    ["cloud.host", "Moving the server to Frankfurt", "Hello,\n\nWhat is the earliest date you can do?", 6],
+    ["Cloud Host", "Moving the server to Frankfurt", "Hello,\n\nWhat is the earliest date you can do?", 6],
   ];
   const rules: Rule[] = [
-    { id: 1, accountId: 1, from: "corner.coffee@example.com", subject: "receipt", to: "", attachment: false, place: { folder: "Receipts" }, read: true, star: false, created: now - 86_400 },
+    { id: 1, accountId: 1, from: "hello@corner-coffee.example", subject: "receipt", to: "", attachment: false, place: { folder: "Receipts" }, read: true, star: false, created: now - 86_400 },
   ];
   const fits = (r: Rule, m: ThreadMessage) =>
     m.accountId === r.accountId &&
@@ -1266,7 +1278,7 @@ function fake(): Api {
       subject,
       fromName: account.displayName,
       fromAddr: account.email,
-      toAddrs: `${to}@example.com`,
+      toAddrs: COMPANIES.has(to) ? addrOf(to) : `${to}@example.com`,
       date: now - days * 86_400,
       snippet: text.replace(/\s+/g, " "),
       bodyText: text,
@@ -1292,7 +1304,7 @@ function fake(): Api {
   ];
   const fakeTasks: (TaskRow & { thread: string })[] = [];
   let nextTask = 1;
-  const stateListeners: ((accountId: number, state: SyncState) => void)[] = [];
+  const stateListeners: ((accountId: number, report: SyncReport) => void)[] = [];
   let waiting: OutboxWaiting[] =
     location.hash === "#offline"
       ? [
@@ -1466,7 +1478,10 @@ function fake(): Api {
       const newer = (m: ThreadMessage) => !!before && (m.date > before.date || (m.date === before.date && m.id >= before.id));
       const shown = new Set(messages.filter((m) => inTarget(m, target) && newer(m)).map((m) => m.threadId));
       const out: ThreadRow[] = [];
-      for (const m of messages.filter((m) => inTarget(m, target) && !newer(m)).sort((a, b) => b.date - a.date || b.id - a.id)) {
+      // Snoozed mail is listed by when it returns, all of it at once.
+      const back = "role" in target && target.role === "snoozed" ? (m: ThreadMessage) => snoozed.get(m.threadId) ?? 0 : null;
+      if (back && before) return [];
+      for (const m of messages.filter((m) => inTarget(m, target) && !newer(m)).sort((a, b) => (back ? back(a) - back(b) : 0) || b.date - a.date || b.id - a.id)) {
         if (out.length >= limit) break;
         if (shown.has(m.threadId)) continue;
         shown.add(m.threadId);
@@ -1920,9 +1935,12 @@ function fake(): Api {
     networkBack: () => {},
     onChange: (f) => void listeners.push(() => f(null)),
     // Open the page with #offline to see how a lost connection looks.
-    // #offline, #paused and #backfill show those states; #backfill also a download in progress.
+    // #offline, #certificate, #paused and #backfill show those states; #backfill also a download in progress.
     syncStates: async () => ({
-      1: ({ "#offline": "offline", "#paused": "paused", "#backfill": "syncing" } as const)[location.hash] ?? "idle",
+      1: {
+        state: ({ "#offline": "offline", "#certificate": "certificate", "#paused": "paused", "#backfill": "syncing" } as const)[location.hash] ?? "idle",
+        certificate: location.hash === "#certificate" ? { host: "mail.example.com", fault: "expired", at: now - 86_400 } : null,
+      },
     }),
     syncProgress: async () => [
       location.hash === "#backfill"
@@ -1930,11 +1948,11 @@ function fake(): Api {
         : { accountId: 1, have: messages.length, total: messages.length, unchecked: 0, withText: messages.length, messages: messages.length },
     ],
     onSyncState: (f) => void stateListeners.push(f),
-    setSyncPaused: async (on) => stateListeners.forEach((f) => f(1, on ? "paused" : "idle")),
+    setSyncPaused: async (on) => stateListeners.forEach((f) => f(1, { state: on ? "paused" : "idle", certificate: null })),
     // A short pass, so the button's turning arrows can be seen.
     async syncNow() {
-      for (const f of stateListeners) f(1, "syncing");
-      setTimeout(() => stateListeners.forEach((f) => f(1, "idle")), 1200);
+      for (const f of stateListeners) f(1, { state: "syncing", certificate: null });
+      setTimeout(() => stateListeners.forEach((f) => f(1, { state: "idle", certificate: null })), 1200);
     },
     checkFolder: async () => {},
     mute: async (ids, mute) => {
@@ -2051,6 +2069,10 @@ function fake(): Api {
       if (choice) senderStates.set(addr.toLowerCase(), { state: choice, since: Date.now() / 1000 });
       else senderStates.delete(addr.toLowerCase());
       changed();
+    },
+    async putAway() {
+      const n = async (role: string) => (await this.listThreads({ role }, null, 500)).length;
+      return [await n("snoozed"), await n("later")];
     },
     newPeople: async () => new Set(messages.filter((m) => inTarget(m, { role: "new_people" })).map((m) => m.fromAddr.toLowerCase())).size,
     senderChoices: async () =>

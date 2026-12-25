@@ -2,21 +2,24 @@
 // and what is owed to them (what they asked, what others said they'd do). Found on this computer from the words,
 // in English and Bosnian/Croatian/Serbian like the rest of `facts.ts`. Unit-tested in src/test/promises.test.ts.
 
-import { findAsks } from "./facts";
+import { findAsks, findDeadline } from "./facts";
 import { foldAt } from "./fold";
+import { callName } from "./names";
 
-type Message = { id: number; fromAddr: string; fromName: string; bodyText: string | null; snippet: string; date: number };
+type Message = { id: number; fromAddr: string; fromName: string; bodyText: string | null; snippet: string; date: number; draftId?: number | null };
 
 export type Pledge = {
   /** Stable across reloads, for ticking it off. */
   key: string;
   /** The person owes it (they said they would, or were asked); else it is owed to them. */
   yours: boolean;
-  /** Who said it: "You", or the sender's first name. */
+  /** Who said it: "You", or what to call the sender. */
   who: string;
+  /** A question or a "please", not something said to be done. */
+  asked: boolean;
   text: string;
   message: number;
-  /** When it is due, if the sentence names a day (Unix seconds). */
+  /** When it is due, if the sentence names a day, or for a question the mail does (Unix seconds). */
   due: number | null;
 };
 
@@ -70,19 +73,67 @@ function hash(s: string) {
   return (h >>> 0).toString(36);
 }
 
-export function promisesIn(messages: Message[], mine: (addr: string) => boolean): Pledge[] {
+// The deadline is for an answer.
+const ANSWER = /(?<![\p{L}\p{N}])(answers?|repl(?:y|ies)|respon[ds]e?|decisions?|decide|let (?:me|us) know|hear (?:back )?from you|confirm\p{L}*|word from you|odgovor\p{L}*|javi\p{L}*|potvrd\p{L}*|odlu[kč]\p{L}*)(?![\p{L}\p{N}])/iu;
+
+/** When each side of a conversation last wrote (Unix seconds), for reading one of its mails on its own. */
+export type LastWords = { mine: number; theirs: number };
+
+/** A question is settled by an answer: what the other side asked before the person's last mail no longer waits, nor what
+ * the person asked before theirs (idea 149). What somebody said they would do stays until it is ticked off. */
+export function promisesIn(messages: Message[], mine: (addr: string) => boolean, last?: LastWords): Pledge[] {
   const out: Pledge[] = [];
-  for (const m of messages) {
+  // A draft answers nobody yet.
+  const sent = messages.filter((m) => m.draftId == null);
+  const lastOf = (me: boolean) => sent.map((m) => mine(m.fromAddr)).lastIndexOf(me);
+  const [lastMine, lastTheirs] = [lastOf(true), lastOf(false)];
+  sent.forEach((m, i) => {
     const words = own(m.bodyText ?? m.snippet);
     const me = mine(m.fromAddr);
-    const who = me ? "You" : (m.fromName || m.fromAddr).split(/[\s@]/)[0];
-    const add = (text: string, yours: boolean) =>
-      out.push({ key: `${m.id}:${hash(text)}`, yours, who, text, message: m.id, due: dueIn(text, m.date) });
+    const answered = i < (me ? lastTheirs : lastMine) || (!!last && m.date < (me ? last.theirs : last.mine));
+    const who = me ? "You" : callName(m.fromName, m.fromAddr);
+    // "They need our answer by Friday. Are you happy with it?": the question is due on Friday too.
+    let deadline: number | null | undefined;
+    const wantedBy = () => {
+      if (deadline === undefined) {
+        const found = findDeadline(words, m.date);
+        // "Send me your train times by Friday" is about the times, not about the other question.
+        deadline = found && ANSWER.test(found.when.by ?? "") ? found.when.at : null;
+      }
+      return deadline;
+    };
+    const add = (text: string, asked: boolean, yours: boolean) => {
+      const due = dueIn(text, m.date) ?? (asked && !me ? wantedBy() : null);
+      out.push({ key: `${m.id}:${hash(text)}`, yours, who, asked, text, message: m.id, due: due && new Date(due * 1000).setHours(0, 0, 0, 0) / 1000 });
+    };
     const asked = new Set(findAsks(words));
     for (const s of sentences(words)) {
-      if (asked.has(s)) add(s, !me);
-      else if (WILL.test(s) && !s.endsWith("?") && !ATTACHED.test(s)) add(s, me);
+      if (asked.has(s)) answered || add(s, true, !me);
+      else if (WILL.test(s) && !s.endsWith("?") && !ATTACHED.test(s)) add(s, false, me);
     }
-  }
+  });
   return out;
 }
+
+const DAY_WORDS = /[,\s]*(?<![\p{L}\p{N}])(?:by|before|on|until|do|u|prije|najkasnije(?: do)?)?\s*(?:the |end of (?:the )?)?(?:today|tonight|tomorrow|this week|next week|danas|večeras|sutra|(?:mon|tues|wednes|thurs|fri|satur|sun)day|ponedjelj\p{L}*|utor\p{L}*|srijed\p{L}*|četvrt\p{L}*|pet(?:ak|ka)|subot\p{L}*|nedjelj\p{L}*)(?=[?.!]*$)/iu;
+// "Can you send the draft?" is a thing to do; "Are you happy with it?" wants an answer.
+const REQUEST = /^(?:(?:and|also|so|hi|hello|hey)[,\s]+)?(?:can|could|would|will) you (?:please |also |maybe |possibly )?|^please\s+|^(?:možeš|mozes|možete|mozete) li (?:mi |nam |molim te |molim vas )?|^molim (?:te|vas),?\s+(?:da )?/iu;
+const NO_TASK = /^(?:be|come|make it|do it|help|tell me|confirm if|let me know if|have a look)(?![\p{L}\p{N}])/iu;
+const ABOUT = /(?<![\p{L}\p{N}])(?:about|with|of)\s+((?:the|your|our|this|that|his|her|their)\s+[^,;:?.!()]{4,48}?)(?=[,;?.!]|\s(?:or|and|before|after|so|to|for|in|on|at|by)(?![\p{L}\p{N}]))/iu;
+
+/** A sentence from a mail as a thing to do (idea 152): what was asked for, without the asking and the day, which has its
+ * own field; else who to answer and about what. `subject` is the conversation's, bare. */
+export function taskWords(p: Pick<Pledge, "text" | "asked" | "who">, subject: string): string {
+  const said = p.text.replace(/\s*[?.!]+$/, "").trim();
+  if (!p.asked) return said;
+  const request = REQUEST.exec(said);
+  if (request) {
+    const todo = said.slice(request[0].length).replace(DAY_WORDS, "").trim();
+    if (todo.length >= 8 && !NO_TASK.test(todo)) return cut(todo[0].toUpperCase() + todo.slice(1));
+  }
+  const topic = ABOUT.exec(p.text)?.[1] ?? subject;
+  return cut(`Answer ${p.who}${topic ? `: ${topic}` : ""}`);
+}
+
+/** At most a line, cut at a word. */
+const cut = (s: string, most = 100) => (s.length <= most ? s : `${s.slice(0, most).replace(/\s+\S*$/, "")}…`);

@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
+use tern_core::certificate::BadCertificate;
 use tern_core::sync::SyncState;
 use tern_core::{secrets, sync, Account, Store};
 use tokio::sync::Notify;
@@ -25,7 +26,7 @@ pub struct AppState {
     /// One per account: notify to make its sync worker look at the outbox now.
     pub wakers: Mutex<HashMap<i64, Arc<Notify>>>,
     /// The last `SyncState` each account's worker reported, for a window that asks after the event went out.
-    pub states: Arc<Mutex<HashMap<i64, SyncState>>>,
+    pub states: Arc<Mutex<HashMap<i64, SyncReport>>>,
     /// Every account's sync worker waits while this is true (Pause sync). Not kept across restarts, so a
     /// forgotten pause can't stop mail for good.
     pub pause: tokio::sync::watch::Sender<bool>,
@@ -85,12 +86,20 @@ fn watch_attachments(store: Arc<Store>, dir: std::path::PathBuf) {
     });
 }
 
+/// Where an account's sync stands, with the certificate behind `SyncState::Certificate`.
+#[derive(Clone, serde::Serialize)]
+pub struct SyncReport {
+    pub state: SyncState,
+    pub certificate: Option<BadCertificate>,
+}
+
 /// What the "sync-state" event carries.
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct StateEvent {
     account_id: i64,
-    state: SyncState,
+    #[serde(flatten)]
+    report: SyncReport,
 }
 
 impl AppState {
@@ -125,7 +134,8 @@ pub fn start_account(app: &AppHandle, state: &AppState, account: Account) {
     let email = &account.config.email;
     if secrets::password(email).is_err() && secrets::tokens(email).is_err() {
         log::error!("account {}: no saved password or Google sign-in", account.id);
-        state.states.lock().unwrap_or_else(|e| e.into_inner()).insert(account.id, SyncState::AuthFailed);
+        let refused = SyncReport { state: SyncState::AuthFailed, certificate: None };
+        state.states.lock().unwrap_or_else(|e| e.into_inner()).insert(account.id, refused);
         return;
     }
     let password = login(&account);
@@ -134,10 +144,12 @@ pub fn start_account(app: &AppHandle, state: &AppState, account: Account) {
     let changed = state.changed.clone();
     let on_change: Arc<dyn Fn() + Send + Sync> = Arc::new(move || changed.notify_one());
     let (handle, states, account_id) = (app.clone(), state.states.clone(), account.id);
-    let on_state: Arc<dyn Fn(SyncState) + Send + Sync> = Arc::new(move |s| {
-        states.lock().unwrap_or_else(|e| e.into_inner()).insert(account_id, s);
-        let _ = handle.emit("sync-state", StateEvent { account_id, state: s });
-    });
+    let on_state: Arc<dyn Fn(SyncState, Option<BadCertificate>) + Send + Sync> =
+        Arc::new(move |state, certificate| {
+            let report = SyncReport { state, certificate };
+            states.lock().unwrap_or_else(|e| e.into_inner()).insert(account_id, report.clone());
+            let _ = handle.emit("sync-state", StateEvent { account_id, report });
+        });
     tauri::async_runtime::spawn(sync::run_account(
         state.store.clone(),
         account,
@@ -427,6 +439,7 @@ fn main() {
             commands::set_sender,
             commands::sender_choices,
             commands::new_people,
+            commands::put_away,
             commands::unsubscribe,
             commands::split_unread,
             commands::snooze,

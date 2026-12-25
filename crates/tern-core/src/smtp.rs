@@ -57,7 +57,8 @@ pub async fn send(
     let message = build(config, draft, extra)?;
     let mut conn = tokio::time::timeout(COMMAND_TIMEOUT, connect(config))
         .await
-        .with_context(|| format!("No answer from {}", config.smtp_host))??;
+        .with_context(|| format!("No answer from {}", config.smtp_host))?
+        .map_err(|e| crate::certificate::explain(e, &config.smtp_host))?;
     let (secret, mechanisms) = match credential {
         Credential::Password(p) => (p, DEFAULT_MECHANISMS),
         Credential::Token(t) => (t, &[Mechanism::Xoauth2][..]),

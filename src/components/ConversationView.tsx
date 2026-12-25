@@ -26,6 +26,7 @@ import {
   withoutTrackers,
 } from "../mailview";
 import { factsOf } from "../facts";
+import { billIn } from "../coming";
 import { newWords } from "../words";
 import { drawMarks, FRAME_MARK_STYLE, setJumper, showRange } from "../marks";
 import { aiOn, isDark, setSetting, settings } from "../settings";
@@ -1150,6 +1151,9 @@ export function ConversationView(props: {
     if (!m?.bodyLoaded || !settings.readingFacts) return null;
     const found = factsOf(newWords(m), ownHtml(m), m.date, newsletter() ? 12 : 6);
     if (m.listUnsubscribe || props.mine(m.fromAddr)) found.asks = [];
+    // A bill's day is the one it is to be paid by, with what is due.
+    const bill = props.mine(m.fromAddr) ? null : billIn(m.subject, newWords(m), m.date, m.attachments.length > 0, Date.now() / 1000);
+    if (bill) found.when = { at: bill.at, end: null, allDay: true, due: bill.amount ? `${bill.amount} due` : "due" };
     return found;
   });
   // Not the mail's name over and over: one-word lines are its brand ("Readwise"), and the subject is in the header.

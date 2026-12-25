@@ -5,7 +5,7 @@ import { exporting, stopExport } from "../app/files";
 import { refresh } from "../app/list";
 import { plainError } from "../plainError";
 import { problems, setReviewing, syncStates, update } from "../app/state";
-import { accountStates, held, late, paused, scheduled, syncButton, syncSentence } from "../app/status";
+import { accountStates, badCertificate, held, late, paused, scheduled, syncButton, syncSentence } from "../app/status";
 import { Icon } from "./Icon";
 
 /** The title bar's one word on sync (canvas "Tern toolbar and status bar", A): arrows and a dot while all is well,
@@ -42,7 +42,7 @@ export function SyncButton() {
   const headline = () => {
     const n = problems().length + held().length;
     const sentence = syncSentence();
-    if (n && sentence.tone !== "danger") return n === 1 ? "1 change needs a look" : `${n} changes need a look`;
+    if (n && sentence.tone !== "danger" && !badCertificate()) return n === 1 ? "1 change needs a look" : `${n} changes need a look`;
     return sentence.text || "No accounts yet";
   };
   const state = () => syncButton();

@@ -1,18 +1,31 @@
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { api, type Mark } from "../api";
 import type { Facts, Link } from "../facts";
+import { clock, daysTo } from "../times";
 import { Icon } from "./Icon";
 
 const day = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
 const dayYear = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
-const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const longDay = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" });
 
-/** "Thu 6 Nov · 10:00–16:00". */
+/** "Thu 6 Nov · 10:00–16:00", "Sun 20 Dec, €19.00 due". */
 export function whenSaid(w: NonNullable<Facts["when"]>): string {
   const at = new Date(w.at * 1000);
   const d = (at.getFullYear() === new Date().getFullYear() ? day : dayYear).format(at);
+  if (w.due) return `${d}, ${w.due}`;
   if (w.allDay) return d;
-  return `${d} · ${time.format(at)}${w.end ? `–${time.format(new Date(w.end * 1000))}` : ""}`;
+  return `${d} · ${clock(w.at)}${w.end ? `–${clock(w.end)}` : ""}`;
+}
+
+/** What is wanted by when, its day said in full, as "Friday" alone could be the last one (idea 154): "They need our
+ * answer by tomorrow, Friday 18 December". */
+export function wantedSaid(w: NonNullable<Facts["when"]>): string {
+  const away = daysTo(w.at);
+  const full = longDay.format(new Date(w.at * 1000));
+  const said = `${away === 0 ? "today, " : away === 1 ? "tomorrow, " : ""}${full}${w.allDay ? "" : `, ${clock(w.at)}`}`;
+  const lead = /^(?:no(?:t)? later than|by|before|until|najkasnije do|do|prije)\s/i.exec(w.words ?? "")?.[0];
+  const by = w.by ?? "";
+  return lead && by.length <= 140 && by.includes(w.words!) ? by.replace(w.words!, () => `${lead}${said}`).replace(/[.!]$/, "") : `Wanted by ${said}`;
 }
 
 /** When a snooze for that day brings the mail back: an hour before a time, else 08:00 that morning. */

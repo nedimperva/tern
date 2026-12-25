@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { findAmount, numberOf, readPaper, toCsv } from "../paper";
+import { findAmount, numberOf, type Paper, paidLater, readPaper, toCsv } from "../paper";
 
 describe("paper trail", () => {
   it("reads numbers either way round", () => {
@@ -85,5 +85,18 @@ describe("paper trail", () => {
   it("writes CSV a spreadsheet opens", () => {
     const csv = toCsv([{ date: 1_790_000_000, from: "Shop, Ltd", subject: 'The "best" order', paper: { kind: "Order", amount: 18.5, currency: "EUR", reference: null } }]);
     expect(csv.split("\n")[1]).toBe('2026-09-21,"Shop, Ltd","The ""best"" order",Order,18.50,EUR,');
+  });
+
+  it("calls a bill paid once its receipt came", () => {
+    const paper = (kind: Paper["kind"], amount: number, reference: string | null = null): Paper => ({ kind, amount, currency: "EUR", reference });
+    const bill = { from: "a@host.example", date: 10, paper: paper("Invoice", 19, "CH-1142") };
+    const other = (from: string, date: number, p: Paper) => paidLater(bill, [bill, { from, date, paper: p }]);
+    expect(other("a@host.example", 20, paper("Receipt", 19, "CH-1142"))).toBe(true);
+    expect(other("a@host.example", 20, paper("Payment", 19))).toBe(true);
+    // Last month's, another bill's and someone else's receipts settle nothing.
+    expect(other("a@host.example", 5, paper("Receipt", 19, "CH-1142"))).toBe(false);
+    expect(other("a@host.example", 20, paper("Receipt", 19, "CH-1099"))).toBe(false);
+    expect(other("b@shop.example", 20, paper("Receipt", 19))).toBe(false);
+    expect(other("a@host.example", 20, paper("Invoice", 19))).toBe(false);
   });
 });

@@ -9,7 +9,7 @@ import { wingBeat } from "../sound";
 import { quietNow, setSetting, settings } from "../settings";
 import { ROLE_NAMES } from "../components/Rail";
 import { asRow, keepRows, keyOf, people, rowKey, withBest } from "./rows";
-import { close, open } from "./conversation";
+import { close, open, shut } from "./conversation";
 import { showToast } from "./toast";
 import {
   current,
@@ -35,6 +35,7 @@ import {
   setMailTick,
   setMessages,
   setNewPeople,
+  setPutAway,
   setOpenRow,
   setPartial,
   setProblems,
@@ -219,13 +220,14 @@ export async function refresh(signatures = true) {
 /** What sits around the list (accounts, folders and their counts, waiting work), read again. */
 async function refreshAround(signatures: boolean) {
   if (signatures) loadSignatures();
-  const [a, f, p, w, s, n] = await Promise.all([
+  const [a, f, p, w, s, n, away] = await Promise.all([
     api.accounts(),
     api.folders(),
     api.problems(),
     api.waiting(),
     api.splitUnread(),
     api.newPeople(),
+    api.putAway(),
   ]);
   if (settings.wingBeat && !quietNow()) {
     // A send that was past its undo window and is gone now, not to the problems: it went out.
@@ -240,14 +242,16 @@ async function refreshAround(signatures: boolean) {
     setFolders(f);
     setSplitUnread(s);
     setNewPeople(n);
+    setPutAway(away);
     setProblems(p);
     setWaiting(w);
     setReady(true);
   });
 }
 
-/** Lists whose rows are more than a conversation's newest message: a person's grouped mail, marks, search. */
-const patchable = () => !searching() && !["new_people", "marked"].includes(role()) && !rows().some((r) => r.followUp);
+/** Lists whose rows are more than a conversation's newest message, or in another order: a person's grouped mail,
+ * marks, what is snoozed, search. */
+const patchable = () => !searching() && !["new_people", "marked", "snoozed"].includes(role()) && !rows().some((r) => r.followUp);
 
 /** Replaces the rows of these conversations with what the store has now (package 17 B), instead of reading the
  * page again. Anything that moves a row (a new conversation, a newer message) reads the page again after all. */
@@ -477,6 +481,6 @@ export function toggleSaved() {
 }
 
 /** Runs a saved search over the list on show. */
-export const runSearch = (q: string) => batch(() => (close(), setQuery(q)));
+export const runSearch = (q: string) => batch(() => (shut(), setQuery(q)));
 
 export const forgetSearch = (q: string) => setSetting("savedSearches", settings.savedSearches.filter((s) => s !== q));

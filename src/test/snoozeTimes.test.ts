@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { findWhenSaid } from "../facts";
+import { findDaySaid, findWhenSaid } from "../facts";
 import type { ThreadMessage } from "../api";
 import { mailTimes, timesFrom } from "../snoozeTimes";
 
@@ -14,7 +14,8 @@ describe("findWhenSaid", () => {
       when: { at: secs(2027, 0, 1, 10), end: secs(2027, 0, 1, 16) },
       index: 23,
     });
-    expect(findWhenSaid("Rok je 5. januar.", sent)?.said).toBe("5. januar.");
+    expect(findDaySaid("Vidimo se 5. januar.", sent)?.said).toBe("5. januar.");
+    expect(findWhenSaid("Rok je 5. januar.", sent)?.said).toBe("Rok je 5. januar.");
   });
 });
 

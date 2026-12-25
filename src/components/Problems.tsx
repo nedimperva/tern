@@ -1,7 +1,7 @@
 import { For, onCleanup, onMount, Show } from "solid-js";
 import type { OutboxProblem, OutboxWaiting } from "../api";
 import { plainError } from "../plainError";
-import { until } from "./ConversationRow";
+import { until } from "../times";
 
 /** "in 40 s", "in 3 min": when waiting work is tried next. */
 function nextTry(at: number, now: number) {

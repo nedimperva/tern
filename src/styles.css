@@ -380,6 +380,13 @@ button.primary kbd {
 .list-head {
   display: contents;
 }
+.list-header h2 .count {
+  margin-left: var(--s-2);
+  color: var(--fg-2);
+  font-size: var(--t-sm);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
 .list-header h2 {
   font-size: var(--t-lg);
   font-weight: 600;
@@ -2576,6 +2583,7 @@ button.primary kbd {
   font-weight: 500;
 }
 .sync-state.offline,
+.sync-state.certificate,
 .sync-state.auth-failed {
   color: var(--danger);
 }
@@ -3831,7 +3839,10 @@ button.fold {
   width: 4px;
   height: 4px;
   border-radius: 50%;
-  background: var(--warn);
+  background: var(--fg-2);
+}
+.snooze .cal-grid button.taken.end::after {
+  background: currentColor;
 }
 .snooze .cal-grid button.taken::after {
   content: "";
@@ -3851,6 +3862,14 @@ button.fold {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+}
+/* Two lines kept free, so the month does not jump as the mouse passes over it. */
+.cal-day {
+  min-height: 34px;
+  margin: 6px 0 0;
+  font-size: var(--t-sm);
+  line-height: 17px;
+  color: var(--fg-2);
 }
 .cal-key .named {
   width: 12px;
@@ -7069,6 +7088,18 @@ button.link.danger {
   border-top: 1px solid var(--line);
   color: var(--fg-2);
 }
+/* What the count above leaves out, said once. */
+.tide-rest {
+  margin: 0;
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--line);
+  color: var(--fg-2);
+  font-size: var(--t-sm);
+}
+.tide-more + .tide-rest {
+  padding-top: 0;
+  border-top: 0;
+}
 .tide-more {
   align-self: flex-start;
   padding: var(--s-3) 0;
@@ -7763,6 +7794,18 @@ button.link.danger {
 }
 .companion .person-do .dropdown:only-child {
   margin-left: -6px;
+}
+/* A rule that sorts this sender's mail, with the way to change it (idea 160). */
+.companion .sender-rule {
+  margin: 0;
+  color: var(--fg-1);
+  line-height: 1.5;
+}
+.companion .pledge + .person-do {
+  margin-top: var(--s-2);
+}
+.companion .pledge.plain .text:hover {
+  text-decoration: none;
 }
 /* What helps decide about someone waiting: a dot each, green for what speaks for them, amber for what doesn't. */
 .companion .signs {
@@ -10614,6 +10657,10 @@ fieldset.list-filters {
 .app.app.on-screen > :not(.tool-screen) {
   display: none;
 }
+/* A screen kept behind the mail opened from it stays as it was, for Esc to come back to (idea 156). */
+.app.app:not(.on-screen) > .tool-screen {
+  display: none;
+}
 .tool-screen {
   grid-column: 1 / -1;
   overflow: hidden;
@@ -10632,6 +10679,10 @@ fieldset.list-filters {
   height: var(--head-h);
   /* The rightmost head: room for the window's buttons (Windows). */
   padding: 0 calc(var(--s-4) + var(--window-buttons-w)) 0 var(--s-2);
+}
+/* With the sidebar beside it there is no button in front: the name starts where the rows' words do. */
+.screen-head.bare {
+  padding-left: 40px;
 }
 .screen-head h1 {
   margin: 0;
@@ -10982,6 +11033,10 @@ button.word:hover {
   margin: var(--s-6) var(--s-4);
   color: var(--fg-2);
   text-align: center;
+}
+/* The list and what is picked in it, side by side (Waiting, Paper trail). */
+.screen-body > aside {
+  overflow-y: auto;
 }
 .screen-list h3.day {
   position: sticky;
@@ -11352,9 +11407,125 @@ button.word:hover {
 .screen-chips .chip svg {
   flex: none;
 }
+/* Still to pay (idea 166): the one thing on a paper that asks for something. */
+.ledger-row .kind.due {
+  color: var(--warn-fg);
+}
+.paper-summary .to-pay {
+  color: var(--fg-0);
+}
+.ledger-side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* The picked paper beside the list; its reference is said there, so the list gives up that column. */
+.screen-body.beside :is(.ledger-head, .ledger-row) {
+  grid-template-columns: 64px minmax(100px, 1fr) minmax(120px, 1.5fr) 100px 90px;
+}
+.screen-body.beside :is(.ledger-head > :nth-child(5), .ledger-row .ref) {
+  display: none;
+}
+.paper-preview {
+  flex: none;
+  box-sizing: border-box;
+  width: min(440px, 40%);
+  padding: var(--s-4) var(--s-6) var(--s-5);
+  border-left: 1px solid var(--line);
+}
+.paper-preview .top {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+}
+.paper-preview .top .icon-button {
+  flex: none;
+  margin: -2px -6px 0 auto;
+}
+.paper-preview h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 27px;
+  font-weight: 600;
+  text-wrap: pretty;
+}
+.paper-preview p {
+  margin: 0;
+}
+.paper-preview .quiet {
+  margin-top: 2px;
+  color: var(--fg-2);
+  font-size: var(--t-sm);
+}
+.paper-preview dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px var(--s-5);
+  margin: 20px 0;
+}
+.paper-preview dt {
+  color: var(--fg-2);
+}
+.paper-preview dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.paper-preview dd.due {
+  color: var(--warn-fg);
+}
+.paper-preview .papers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-bottom: 20px;
+}
+.paper-preview .papers button {
+  max-width: 100%;
+}
+.paper-preview .papers span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.paper-preview .body {
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  color: var(--fg-1);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.paper-preview .acts {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-top: var(--s-5);
+}
+.paper-preview .primary {
+  height: 32px;
+  padding: 0 14px;
+  font-weight: 500;
+}
+.paper-preview .word {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg-1);
+}
 @media (max-width: 900px) {
+  .screen-body.beside {
+    flex-direction: column;
+  }
+  .paper-preview {
+    width: auto;
+    max-height: 46%;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
   .ledger-head,
-  .ledger-row {
+  .ledger-row,
+  .screen-body.beside :is(.ledger-head, .ledger-row) {
     grid-template-columns: 64px minmax(100px, 1fr) minmax(120px, 1.3fr) 96px;
   }
   .ledger-head > :nth-child(4),
@@ -11706,10 +11877,96 @@ button.word:hover {
   overflow-y: auto;
 }
 .waiting-screen .screen-list {
+  flex: 0 1 47%;
   padding: 0 var(--s-2) var(--s-5);
 }
-.waiting-screen .screen-list > * {
-  max-width: 1000px;
+/* With nothing to show beside it, the list keeps the whole screen. */
+.waiting-screen .screen-list:only-child {
+  flex: 1;
+}
+/* The conversation of the row in hand (idea 161): a line a mail, the one that asks open. */
+.asked {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 26px var(--s-6) var(--s-5);
+  border-left: 1px solid var(--line);
+}
+.asked > * {
+  max-width: 680px;
+}
+.asked .top {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-4);
+}
+.asked h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 20px;
+  line-height: 27px;
+  font-weight: 600;
+  text-wrap: pretty;
+}
+.asked .word {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-weight: 500;
+}
+.asked .quiet {
+  margin: 2px 0 var(--s-4);
+  color: var(--fg-2);
+  font-size: var(--t-sm);
+}
+.asked article + article {
+  border-top: 1px solid var(--line);
+}
+.asked .by {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.asked .by strong {
+  flex: none;
+  font-weight: 600;
+}
+.asked .by .first {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-1);
+}
+.asked .open .by .first {
+  color: var(--fg-2);
+}
+.asked .by .date {
+  flex: none;
+  color: var(--fg-2);
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+}
+.asked .body {
+  margin: 0 0 var(--s-5);
+  font-size: var(--t-rd);
+  line-height: 24px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.asked mark {
+  padding: 1px 2px;
+  border-radius: 3px;
+  background: var(--accent-soft);
+  color: var(--fg-0);
 }
 .waiting-screen h3.day {
   padding-left: 32px;
@@ -11789,6 +12046,11 @@ button.word:hover {
   margin: 0;
 }
 .wait-nudge .quiet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--s-4);
   color: var(--fg-2);
   font-size: var(--t-sm);
 }
@@ -11995,9 +12257,74 @@ button.word:hover {
 .coming-detail .acts {
   margin-top: 30px;
 }
+.coming-detail .line.clash {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  margin-top: 6px;
+}
+.line.clash .dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+.line.clash .link {
+  color: var(--fg-1);
+  text-align: left;
+}
+.coming-detail .answers {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin: 26px 0 0;
+  padding: 0;
+  border: 0;
+}
+.coming-detail .answers button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.coming-detail .answers button.primary {
+  opacity: 1;
+}
+.coming-detail .answers + .acts {
+  margin-top: 18px;
+}
+/* An event of the person's own calendar, in that calendar's colour. */
+.calendar-dot {
+  flex: none;
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin: 0 3px;
+  border-radius: 50%;
+  background: var(--label, var(--fg-2));
+}
+.coming-detail .calendar-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.coming-detail .calendar-line + blockquote {
+  margin-top: 10px;
+  white-space: pre-wrap;
+}
 @media (max-width: 1000px) {
-  .coming-body {
+  .coming-body,
+  .waiting-screen .screen-body {
     flex-direction: column;
+  }
+  .waiting-screen .screen-list {
+    flex: 1;
+  }
+  .asked {
+    flex: none;
+    max-height: 40%;
+    border-left: 0;
+    border-top: 1px solid var(--line);
   }
   .coming-detail {
     width: auto;

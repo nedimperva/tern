@@ -4,12 +4,11 @@
 import { batch, createEffect, on } from "solid-js";
 import { api, type Draft, type DraftRecord, type Mailto, type NewMail, type ReplyKind, type SendOptions, type ThreadMessage } from "../api";
 import { defaultSignature } from "../components/Compose";
-import { until } from "../components/ConversationRow";
 import type { PersonActions } from "../components/PersonCard";
 import { takeQuote } from "../components/ConversationView";
 import { settings } from "../settings";
 import { act } from "./actions";
-import { close, open } from "./conversation";
+import { open, shut } from "./conversation";
 import { load, loadSignatures } from "./list";
 import { asRow, keyOf } from "./rows";
 import {
@@ -33,6 +32,7 @@ import {
   signatures,
 } from "./state";
 import { showToast, UNDO_MS } from "./toast";
+import { until } from "../times";
 
 /** Compose's signature for new mail or a reply from `accountId`: the account's own for that kind, if any, with
  * whatever is quoted. Compose puts the three together. */
@@ -208,7 +208,7 @@ export const newMessage = () => setCompose({ body: "", signature: signing(undefi
 /** What a person's card in the conversation can do. */
 export const person: PersonActions = {
   write: (email) => setCompose({ to: [email], body: "", signature: signing(undefined, "new"), focus: "body" }),
-  search: (email) => batch(() => (close(), setQuery(`from:${email}`))),
+  search: (email) => batch(() => (shut(), setQuery(`from:${email}`))),
   open: (m) => void open(asRow(m), true),
 };
 
@@ -239,7 +239,7 @@ export async function openMail(m: NewMail) {
   }
   const [found] = await api.messageRows([m.id]);
   if (!found) {
-    close();
+    shut();
     return false;
   }
   await open(asRow(found));

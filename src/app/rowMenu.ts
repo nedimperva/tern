@@ -40,7 +40,7 @@ export function rowMenu(all: Binding[]): MenuItem[] {
   const blocks: MenuItem[] =
     one && from && domain
       ? [
-          { name: "From now on, for mail like this…", sub: "Sender", run: () => void setRuleFor(from) },
+          { name: "From now on, for mail like this…", sub: "Sender", run: () => void setRuleFor({ mail: from }) },
           { name: `Block ${from.fromName || from.fromAddr}`, sub: "Sender", run: () => void blockSender(false) },
           { name: `Block everyone at ${domain}`, sub: "Sender", run: () => void blockSender(true) },
         ]

@@ -8,36 +8,45 @@ import { batch, createEffect, createMemo, createSignal, For, type JSX, on, onCle
 import {
   api,
   type AiAnswer,
+  type Contact,
   type ContactCard,
   type PersonFacts,
   type PersonFile,
+  type Rule,
   type Sender,
   type SenderState,
   type ThreadMessage,
   type TodoistProject,
 } from "../api";
 import { filesOf } from "../files";
-import { promisesIn } from "../promises";
-import { blockSender, splitSenders, unsubscribe } from "../app/actions";
+import { callName } from "../names";
+import type { Pledge } from "../promises";
+import { waitingFor } from "../app/ahead";
+import { respondTo } from "../app/composing";
+import { letGo, pledgeDone, setReminding, tickPledge, tickTask, waitSaid } from "../app/settled";
+import { blockSender, folderName, splitSenders, unsubscribe } from "../app/actions";
 import { go, move } from "../app/list";
-import { newPeople, role, setDetailsSlot, setViewing } from "../app/state";
+import { folders, newPeople, role, rulesTick, setDetailsSlot, setRuleFor, setViewing } from "../app/state";
+import { ruleBeside, rulesFor } from "../rules";
 import {
   addTask,
   checkTasks,
-  dayWord,
   loadTasks,
+  pledgesOf,
   setTaskBox,
   startTask,
   suggestTask,
   taskBox,
+  taskOf,
   taskRows,
-  tickTask,
   todoistOn,
   type TaskDraft,
 } from "../app/tasks";
 import { showToast } from "../app/toast";
 import { aiOn, setSetting, settings } from "../settings";
 import { when } from "../listDays";
+import { daysTo } from "../times";
+import { nudges, type Waiting as Wait } from "../waiting";
 import { Avatar } from "./ConversationView";
 import { Dropdown } from "./Dropdown";
 import { Icon } from "./Icon";
@@ -61,17 +70,32 @@ export function Companion(props: {
   const first = () => props.messages[0];
   const key = () => (first() ? `${first().accountId}:${first().threadId}` : "");
   const newest = () => props.messages[props.messages.length - 1];
-  const sender = (m: ThreadMessage) => (props.mine(m.fromAddr) ? "You" : (m.fromName || m.fromAddr).split(/[\s@]/)[0]);
+  const sender = (m: ThreadMessage) => (props.mine(m.fromAddr) ? "You" : callName(m.fromName, m.fromAddr));
   /** The person the conversation is with: the newest message's sender who isn't you. */
   const who = createMemo(() => [...props.messages].reverse().find((m) => !props.mine(m.fromAddr)));
+  /** The person's own last mail here, while nobody has answered it (idea 155). */
+  const waits = () => waitingFor(first());
+  /** Nobody else wrote yet: who it went to. */
+  const recipient = createMemo(
+    (): Contact | null => {
+      if (who() || !newest()) return null;
+      const to = waits()?.to[0];
+      if (to) return to;
+      const email = newest().toAddrs.split(",").map((a) => a.trim()).find((a) => a && !props.mine(a));
+      return email ? { email, name: "" } : null;
+    },
+    null,
+    { equals: (a, b) => a?.email === b?.email && a?.name === b?.name },
+  );
+  const address = () => who()?.fromAddr ?? recipient()?.email;
   // A signal, not a resource: a resource read inside the column's Suspense blanked the whole column until it came.
   const [card, setCard] = createSignal<ContactCard | null>(null);
   createEffect(
     on(
-      () => who()?.fromAddr,
+      address,
       (email) => {
         setCard(null);
-        if (email) void api.contactCard(email).then((c) => who()?.fromAddr === email && setCard(c), () => {});
+        if (email) void api.contactCard(email).then((c) => address() === email && setCard(c), () => {});
       },
     ),
   );
@@ -94,7 +118,11 @@ export function Companion(props: {
     else await splitSenders([m.id], [m.fromName || m.fromAddr], to === "other", () => readSender(m.id));
     readSender(m.id);
   };
-  const firstName = () => (who() ? sender(who()!) : "");
+  const firstName = () => {
+    if (who()) return sender(who()!);
+    const to = recipient();
+    return to ? callName(to.name || card()?.name || "", to.email) : "";
+  };
   /** Other conversations with them, newest first: the open one is already on screen. */
   const recent = () => (card()?.recent ?? []).filter((r) => !(r.accountId === first()?.accountId && r.threadId === first()?.threadId)).slice(0, 4);
   // How much they write, who you know at their domain, your note: read when the person changes.
@@ -120,7 +148,7 @@ export function Companion(props: {
     const m = newest();
     if (!m) return;
     const s = suggestTask(props.messages, props.mine);
-    startTask(m.id, s.title, s.due);
+    startTask(m.id, s.title, s.due, s.source);
   };
 
   const ask = askAbout(() => props.messages, key);
@@ -140,10 +168,17 @@ export function Companion(props: {
         <Show
           when={who()}
           fallback={
-            <header class="nobody">
-              <strong>Only you wrote here</strong>
-              {close}
-            </header>
+            <Show
+              when={recipient()}
+              fallback={
+                <header class="nobody">
+                  <strong>Only you wrote here</strong>
+                  {close}
+                </header>
+              }
+            >
+              {(to) => <RecipientCard to={to()} name={to().name || card()?.name || ""} waits={waits()} close={close} onWrite={() => props.person.write(to().email)} />}
+            </Show>
           }
         >
           {(m) => (
@@ -166,11 +201,12 @@ export function Companion(props: {
         <Show when={isList() && facts() && (facts()!.unopened.length > 1 || props.messages.some((m) => m.listUnsubscribe)) ? facts() : null}>
           {(f) => <Tidy facts={f()} leave={props.messages.some((m) => m.listUnsubscribe)} />}
         </Show>
-        <Promises messages={props.messages} mine={props.mine} first={firstName()} onJump={props.onJump} />
+        <SenderRules m={who()} />
+        <Promises messages={props.messages} mine={props.mine} first={firstName()} waits={waits()} acts={!!who()} onJump={props.onJump} />
         <DetailsSlot />
-        <Show when={todoistOn() && newest()}>{(m) => <Tasks message={m()} messages={props.messages} />}</Show>
-        <Files messages={props.messages} sender={sender} email={who() && !isList() ? who()!.fromAddr : null} first={firstName()} />
-        <Show when={card() && who() && (recent().length || card()!.received > 0) ? card() : null}>
+        <Show when={todoistOn() && newest()}>{(m) => <Tasks message={m()} messages={props.messages} mine={props.mine} />}</Show>
+        <Files messages={props.messages} sender={sender} email={isList() ? null : (address() ?? null)} first={firstName()} />
+        <Show when={card() && (recent().length || card()!.received > 0) ? card() : null}>
           {(c) => (
             <section>
               <Show when={recent().length}>
@@ -241,6 +277,83 @@ function answerTime(messages: ThreadMessage[], mine: (addr: string) => boolean):
   if (!gaps.length) return null;
   const mid = gaps.sort((x, y) => x - y)[Math.floor(gaps.length / 2)];
   return `~${mid < 3600 ? `${Math.max(1, Math.round(mid / 60))} min` : mid < 86_400 ? `${Math.round(mid / 3600)} h` : `${Math.round(mid / 86_400)} d`}`;
+}
+
+/** What happens to this sender's mail by itself, and the way to change it (idea 160). */
+function SenderRules(props: { m: ThreadMessage | undefined }) {
+  const [rules, setRules] = createSignal<Rule[]>([]);
+  createEffect(
+    on([() => props.m && `${props.m.accountId}:${props.m.fromAddr}`, rulesTick], ([key], before) => {
+      if (before?.[0] !== key) setRules([]);
+      const m = props.m;
+      if (m) void api.rules().then((all) => props.m?.fromAddr === m.fromAddr && setRules(rulesFor(all, m)), () => {});
+    }),
+  );
+  const placeOf = (r: Rule) => {
+    const p = r.place;
+    if (typeof p === "string") return "";
+    const f = folders().find((x) => x.accountId === r.accountId && x.name === p.folder);
+    return f ? folderName(f) : p.folder;
+  };
+  return (
+    <For each={props.m ? rules() : []}>
+      {(r) => (
+        <p class="sender-rule">
+          {ruleBeside(r, placeOf(r), props.m!)}{" "}
+          <button type="button" class="link" onClick={() => setRuleFor({ mail: props.m!, rule: r })}>
+            Change the rule
+          </button>
+        </p>
+      )}
+    </For>
+  );
+}
+
+/** Who a mail nobody has answered went to, with what can be done about it (idea 155). */
+function RecipientCard(props: { to: Contact; name: string; waits: Wait | undefined; close: JSX.Element; onWrite: () => void }) {
+  return (
+    <div class="person">
+      <div class="person-top">
+        <Avatar addr={props.to.email} name={props.name} />
+        <div class="who">
+          <strong title={props.to.email}>{props.name || props.to.email}</strong>
+          <Show when={props.name}>
+            <span>{props.to.email}</span>
+          </Show>
+        </div>
+        <div class="person-icons">{props.close}</div>
+      </div>
+      <div class="person-do">
+        <Show
+          when={props.waits}
+          fallback={
+            <button type="button" class="write" onClick={props.onWrite} title={`Write to ${props.to.email}`}>
+              Write
+            </button>
+          }
+        >
+          {(w) => <WaitActs w={w()} />}
+        </Show>
+      </div>
+    </div>
+  );
+}
+
+/** Nudge, remind and let go, as on the Waiting screen. */
+function WaitActs(props: { w: Wait }) {
+  return (
+    <>
+      <button type="button" class="write" onClick={() => void respondTo(props.w.id, nudges(props.w.to, props.w.text)[0])} title="Opens a short reply for you to send">
+        Nudge
+      </button>
+      <button type="button" onClick={() => setReminding(props.w)} title="It comes back if nobody has answered by then">
+        Remind me
+      </button>
+      <button type="button" onClick={() => letGo(props.w)} title="It stops waiting. The mail stays">
+        Let it go
+      </button>
+    </>
+  );
 }
 
 const STATES: { value: SenderState; label: string }[] = [
@@ -473,7 +586,7 @@ function Note(props: { email: string; first: string; note: string; fresh: boolea
 
 /** Tasks (ui.md §4.2b), once Todoist is connected: what this conversation already put in Todoist, and the task box
  * while one is being added (`t`, or "+ Task" at the foot). */
-function Tasks(props: { message: ThreadMessage; messages: ThreadMessage[] }) {
+function Tasks(props: { message: ThreadMessage; messages: ThreadMessage[]; mine: (addr: string) => boolean }) {
   // Opening the conversation asks Todoist once where its tasks stand; new mail in it only reads them here again.
   createEffect(on(() => `${props.message.accountId}:${props.message.threadId}`, () => checkTasks(props.message.id)));
   createEffect(
@@ -502,7 +615,7 @@ function Tasks(props: { message: ThreadMessage; messages: ThreadMessage[] }) {
                 aria-pressed={t.done}
                 aria-label={t.done ? `Open again: ${t.title}` : `Done: ${t.title}`}
                 title={t.done ? "Open it again" : "Tick it off, here and in Todoist"}
-                onClick={() => void tickTask(t)}
+                onClick={() => void tickTask(t, props.message, pledgesOf(props.messages, props.mine))}
               >
                 <Show when={t.done}>
                   <Icon name="check" size={10} />
@@ -820,73 +933,122 @@ function AskDock(props: { ask: Ask }) {
   );
 }
 
-function Promises(props: { messages: ThreadMessage[]; mine: (addr: string) => boolean; first: string; onJump: (id: number) => void }) {
-  const all = createMemo(() => promisesIn(props.messages, props.mine));
-  const done = (key: string) => settings.promisesDone.includes(key);
-  const tick = (key: string) => {
-    const list = done(key) ? settings.promisesDone.filter((k) => k !== key) : [...settings.promisesDone, key];
-    // The newest 500 are plenty: old conversations' ticks can go.
-    setSetting("promisesDone", list.slice(-500));
+/** The day something is due, said short: a day that has passed is in the past (idea 150). */
+function dueDay(due: number): string {
+  const days = daysTo(due);
+  if (days === 0) return "today";
+  if (days === 1) return "tomorrow";
+  if (days === -1) return "yesterday";
+  return new Date(due * 1000).toLocaleDateString(undefined, days > 1 && days < 7 ? { weekday: "short" } : { day: "numeric", month: "short" });
+}
+
+function Promises(props: {
+  messages: ThreadMessage[];
+  mine: (addr: string) => boolean;
+  first: string;
+  /** The person's last mail, while it waits for an answer. */
+  waits: Wait | undefined;
+  /** Its actions stand under it; for someone who never wrote here they are on top. */
+  acts: boolean;
+  onJump: (id: number) => void;
+}) {
+  const all = createMemo(() => pledgesOf(props.messages, props.mine));
+  const tick = (p: Pledge) => {
+    const m = props.messages.find((x) => x.id === p.message);
+    if (m) void tickPledge(p, m, all());
   };
-  const said = (p: ReturnType<typeof all>[number]) =>
-    p.who === "You" ? (p.yours ? "You said you would" : "You asked") : p.yours ? `${p.who} asked` : `${p.who} said they would`;
-  const dueDay = (due: number) => new Date(due * 1000).toLocaleDateString(undefined, { weekday: "short" });
+  const said = (p: Pledge) =>
+    p.who === "You" ? (p.yours ? "You said you would" : "You asked") : p.asked ? `${p.who} asked` : `${p.who} said they would`;
   const dueFull = (due: number) => new Date(due * 1000).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+  /** What the person asked in the mail that waits: under its own heading, with how long. */
+  const waiting = (p: Pledge) => p.asked && !p.yours && p.message === props.waits?.id;
+  const row = (p: Pledge) => (
+    <div class="pledge" classList={{ done: pledgeDone(p.key) }}>
+      <input type="checkbox" checked={pledgeDone(p.key)} onChange={() => tick(p)} aria-label={`Done: ${p.text}`} />
+      <div>
+        <button type="button" class="text" onClick={() => props.onJump(p.message)} title={`${said(p)}. Show it in the conversation`}>
+          {p.text}
+        </button>
+        {/* Who it is with goes without saying, unless it is someone other than the person on top. */}
+        <Show when={p.who !== "You" && p.who !== props.first}>
+          <span class="quiet">{said(p)}</span>
+        </Show>
+      </div>
+      <Show when={waiting(p) ? null : p.due}>
+        {(d) => (
+          <span class="due" title={`By ${dueFull(d())}`}>
+            {dueDay(d())}
+          </span>
+        )}
+      </Show>
+      <Show when={waiting(p)}>
+        <span class="due" title="Since you asked">
+          {waitSaid(props.waits!)}
+        </span>
+      </Show>
+      {/* A row already in Todoist shows its task, so nothing is listed twice. */}
+      <Show when={todoistOn() && !waiting(p) && !pledgeDone(p.key)}>
+        <Show
+          when={taskRows().find((t) => t.source === p.key)}
+          fallback={
+            <button
+              type="button"
+              class="plus-task"
+              title="Make a Todoist task of it"
+              onClick={() => {
+                const t = taskOf(p, props.messages);
+                startTask(p.message, t.title, t.due, p.key);
+              }}
+            >
+              Add task
+            </button>
+          }
+        >
+          {(t) => <span class="in-task">{t().done ? "Done in Todoist" : "In Todoist"}</span>}
+        </Show>
+      </Show>
+    </div>
+  );
   // Only what there is: an empty "Owed to you" says nothing worth the room.
-  const group = (yours: boolean, title: string) => (
-    <Show when={all().some((p) => p.yours === yours)}>
+  const group = (title: string, rows: () => Pledge[]) => (
+    <Show when={rows().length}>
       <section>
         <h2>{title}</h2>
         <div class="rows">
-          <For each={all().filter((p) => p.yours === yours)}>
-            {(p) => (
-              <div class="pledge" classList={{ done: done(p.key) }}>
-                <input type="checkbox" checked={done(p.key)} onChange={() => tick(p.key)} aria-label={`Done: ${p.text}`} />
-                <div>
-                  <button type="button" class="text" onClick={() => props.onJump(p.message)} title={`${said(p)}. Show it in the conversation`}>
-                    {p.text}
-                  </button>
-                  {/* Who it is with goes without saying, unless it is someone other than the person on top. */}
-                  <Show when={p.who !== "You" && p.who !== props.first}>
-                    <span class="quiet">{said(p)}</span>
-                  </Show>
-                </div>
-                <Show when={p.due}>
-                  {(d) => (
-                    <span class="due" title={`By ${dueFull(d())}`}>
-                      {dueDay(d())}
-                    </span>
-                  )}
-                </Show>
-                {/* A row already in Todoist shows its task, so nothing is listed twice. */}
-                <Show when={todoistOn() && !done(p.key)}>
-                  <Show
-                    when={taskRows().find((t) => t.source === p.key)}
-                    fallback={
-                      <button
-                        type="button"
-                        class="plus-task"
-                        title="Make a Todoist task of it"
-                        onClick={() => startTask(p.message, p.text.replace(/\s*[?.!]+$/, ""), p.due ? dayWord(p.due) : "", p.key)}
-                      >
-                        Add task
-                      </button>
-                    }
-                  >
-                    {(t) => <span class="in-task">{t().done ? "Done in Todoist" : "In Todoist"}</span>}
-                  </Show>
-                </Show>
-              </div>
-            )}
-          </For>
+          <For each={rows()}>{row}</For>
         </div>
       </section>
     </Show>
   );
   return (
     <>
-      {group(true, "You owe")}
-      {group(false, "Owed to you")}
+      {group("You owe", () => all().filter((p) => p.yours))}
+      <Show when={props.waits}>
+        {(w) => (
+          <section>
+            <h2>Waiting for a reply</h2>
+            <div class="rows">
+              <For
+                each={all().filter(waiting)}
+                fallback={
+                  <div class="pledge plain">
+                    <div>{w().ask ?? "You wrote last here."}</div>
+                    <span class="due">{waitSaid(w())}</span>
+                  </div>
+                }
+              >
+                {row}
+              </For>
+            </div>
+            <Show when={props.acts}>
+              <div class="person-do">
+                <WaitActs w={w()} />
+              </div>
+            </Show>
+          </section>
+        )}
+      </Show>
+      {group("Owed to you", () => all().filter((p) => !p.yours && !waiting(p)))}
     </>
   );
 }

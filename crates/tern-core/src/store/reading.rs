@@ -34,6 +34,9 @@ impl Store {
         before: Option<Cursor>,
         limit: usize,
     ) -> Result<Vec<ThreadRow>> {
+        if matches!(target, ListTarget::Role(r) if r == SNOOZED) {
+            return self.snoozed_threads(before, limit);
+        }
         let (filter, key) = target_filter(target, 1);
         let cursor = before.unwrap_or(Cursor { date: i64::MAX, id: i64::MAX });
         let conn = self.reader();
@@ -461,6 +464,42 @@ impl Store {
         )?;
         let ids = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         Ok(ids)
+    }
+
+    /// The snoozed conversations, the next to come back first (idea 165): what returns tonight above what returns
+    /// tomorrow, however old the mail is. A person snoozes tens of them, so a page is cut from the whole list.
+    fn snoozed_threads(&self, before: Option<Cursor>, limit: usize) -> Result<Vec<ThreadRow>> {
+        let (filter, key) = target_filter(&ListTarget::Role(SNOOZED.into()), 1);
+        let conn = self.reader();
+        let mut seen = HashSet::new();
+        let mut latests: Vec<MessageRow> = conn
+            .prepare_cached(&format!(
+                "SELECT {ROW} FROM messages m
+                   JOIN reminders s ON s.kind = 'snooze' AND s.account_id = m.account_id AND s.thread_id = m.thread_id
+                 WHERE {filter} ORDER BY s.due, m.account_id, m.thread_id, m.date DESC, m.id DESC"
+            ))?
+            .query_map([key], row)?
+            .collect::<rusqlite::Result<_>>()?;
+        latests.retain(|m| seen.insert((m.account_id, m.thread_id.clone())));
+        // The page after the row the cursor names. One that left meanwhile ends the list; the next read fills it.
+        let from = match before {
+            Some(at) => latests.iter().position(|m| m.id == at.id).map_or(latests.len(), |i| i + 1),
+            None => 0,
+        };
+        conversations(&conn, latests.into_iter().skip(from).take(limit).collect())
+    }
+
+    /// How many conversations are snoozed, and how many wait on the Read later shelf, for the sidebar.
+    pub fn put_away(&self) -> Result<(i64, i64)> {
+        let conn = self.reader();
+        let count = |role: &str| -> Result<i64> {
+            let (filter, value) = target_filter(&ListTarget::Role(role.into()), 1);
+            let sql = format!(
+                "SELECT count(*) FROM (SELECT DISTINCT m.account_id, m.thread_id FROM messages m WHERE {filter})"
+            );
+            Ok(conn.prepare_cached(&sql)?.query_row([value], |r| r.get(0))?)
+        };
+        Ok((count(SNOOZED)?, count(LATER)?))
     }
 
     /// Unread messages in the Important and Other splits of every inbox (snoozed ones left out), for their tabs.

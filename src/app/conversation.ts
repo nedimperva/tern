@@ -1,26 +1,36 @@
 // The open conversation: opening and closing it, and moving between its messages.
 
-import { batch, createEffect, on } from "solid-js";
+import { batch, createEffect, on, untrack } from "solid-js";
 import { api, type ThreadRow } from "../api";
+import { closeScreen, openScreen } from "../day";
 import { glide, settle, shift, type Shift } from "../motion";
 import { settings } from "../settings";
 import { act } from "./actions";
 import { resume } from "./composing";
 import {
+  cameFrom,
   expanded,
   folders,
+  fromMorning,
   messageFocus,
   messages,
   openRow,
+  type Place,
+  rows,
   searching,
+  setCameFrom,
   setExpanded,
+  setFocus,
+  setFromMorning,
   setMessageFocus,
   setMessages,
   setOpenMuted,
   setOpenRow,
+  setToolScreen,
   setViewing,
+  toolScreen,
 } from "./state";
-import { keyOf } from "./rows";
+import { keyOf, rowKey } from "./rows";
 import { showToast } from "./toast";
 
 let readTimer: number | undefined;
@@ -42,6 +52,44 @@ export async function open(row: ThreadRow | undefined, matched = searching(), ho
   );
 }
 
+/** Opens a mail from a screen that takes the list's place, or from the morning: Esc goes back there. */
+export function openFrom(place: Place, row: ThreadRow, matched = false) {
+  batch(() => {
+    setCameFrom({ place, thread: keyOf(row) });
+    setToolScreen(null);
+    closeScreen();
+  });
+  return open(row, matched);
+}
+
+/** Back to the screen the open mail came from; false when it came from the list. */
+function goBack(): boolean {
+  const from = cameFrom();
+  setCameFrom(null);
+  if (!from || !openRow() || keyOf(openRow()!) !== from.thread) return false;
+  if (from.place === "morning") void openScreen();
+  else setToolScreen(from.place);
+  return true;
+}
+
+/** Opens Waiting or Coming up from the morning, which waits for Esc. */
+export function screenFromMorning(place: "waiting" | "coming") {
+  batch(() => {
+    closeScreen();
+    setFromMorning(true);
+    setToolScreen(place);
+  });
+}
+/** Esc on a screen: to the morning when it was opened from there, else to the mail. */
+export function leaveScreen() {
+  const morning = fromMorning();
+  setToolScreen(null);
+  if (morning) void openScreen();
+}
+
+/** The open mail came from a screen that waits behind it. */
+export const fromScreen = () => !!cameFrom() && !!openRow() && cameFrom()!.thread === keyOf(openRow()!);
+
 async function show(row: ThreadRow, matched: boolean) {
   const gen = ++openGen;
   // A draft being written in Tern opens in compose, not as a conversation.
@@ -59,6 +107,11 @@ async function show(row: ThreadRow, matched: boolean) {
       ? found.findIndex((m) => m.id === row.id)
       : found.findIndex((m) => m.date === row.date && m.fromAddr === row.fromAddr && m.subject === row.subject);
   batch(() => {
+    if (cameFrom() && cameFrom()!.thread !== keyOf(row)) setCameFrom(null);
+    // The lit row of the list is the mail being read, wherever it was opened from (idea 157).
+    const lit = rows().findIndex((r) => rowKey(r) === rowKey(row));
+    const same = lit >= 0 ? lit : rows().findIndex((r) => keyOf(r) === keyOf(row));
+    if (same >= 0) setFocus(same);
     setOpenRow(row);
     setMessages(found);
     // Only the newest message starts open (owner, 2026-10-29): the rest are one line each, opened as the person
@@ -79,10 +132,13 @@ async function show(row: ThreadRow, matched: boolean) {
   }
 }
 
+/** Closes the open mail for something else (a search), without going back to the screen it came from. */
+export const shut = () => (setCameFrom(null), close());
+
 export function close() {
   openGen++;
   clearTimeout(readTimer);
-  const now = () => batch(() => (setOpenRow(null), setMessages([])));
+  const now = () => batch(() => (goBack(), setOpenRow(null), setMessages([])));
   if (openRow()) shift("close", now);
   else now();
 }
@@ -106,6 +162,9 @@ export function viewFiles() {
 
 /** The conversation's own effects; App runs this once. */
 export function watchConversation() {
+  // Another screen, another list or no mail at all: nothing waits behind any more.
+  createEffect(on([toolScreen, openRow], ([place, row], before) => untrack(cameFrom) && (place !== null || (row === null && before?.[1])) && setCameFrom(null), { defer: true }));
+  createEffect(on(toolScreen, (place) => place === null && !untrack(cameFrom) && setFromMorning(false), { defer: true }));
   createEffect(
     on(openRow, (row) => {
       if (!row) return void setOpenMuted(false);

@@ -92,11 +92,12 @@ pub fn about(app: &AppHandle) -> anyhow::Result<About> {
     if let Some(state) = app.try_state::<AppState>() {
         let states = state.states.lock().unwrap().clone();
         for account in state.store.accounts()? {
-            let sync = match states.get(&account.id) {
+            let sync = match states.get(&account.id).map(|r| r.state) {
                 Some(SyncState::Idle) | None => "up to date",
                 Some(SyncState::Syncing) => "syncing",
                 Some(SyncState::Connecting) => "connecting",
                 Some(SyncState::Offline) => "offline",
+                Some(SyncState::Certificate) => "certificate refused",
                 Some(SyncState::AuthFailed) => "sign-in refused",
                 Some(SyncState::Paused) => "paused",
             };

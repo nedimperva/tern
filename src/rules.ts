@@ -2,6 +2,7 @@
 // (crates/tern-core/src/store/rules.rs).
 
 import type { Rule } from "./api";
+import { isCompany } from "./names";
 
 const WORD = /[\p{L}][\p{L}\p{N}'’-]{3,}/gu;
 /** Words that say nothing about which mail it is, in English and Bosnian. */
@@ -32,4 +33,19 @@ export function ruleSays(rule: Rule, place: string): string {
   ].filter(Boolean);
   const does = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0];
   return `${rule.from ? "Mail" : "Any mail"}${to}${rule.subject.trim() ? ` with “${rule.subject.trim()}” in the subject` : ""}${rule.attachment ? `${rule.subject.trim() ? " and" : " with"} an attachment` : ""} ${does}`;
+}
+
+/** Whether a rule sorts this sender's mail by who it is from; one for anyone says nothing about them. */
+export const rulesFor = (rules: Rule[], m: { accountId: number; fromAddr: string }) => {
+  const addr = m.fromAddr.toLowerCase();
+  return rules.filter((r) => r.accountId === m.accountId && r.from && (r.from.startsWith("@") ? addr.endsWith(r.from.toLowerCase()) : r.from.toLowerCase() === addr));
+};
+
+/** The same rule, said beside the sender (idea 160): "A rule files its mail under Receipts, marked read." */
+export function ruleBeside(rule: Rule, place: string, m: { fromName: string; fromAddr: string }): string {
+  const narrow = [rule.subject.trim() && `“${rule.subject.trim()}” in the subject`, rule.attachment && "an attachment"].filter(Boolean).join(" and ");
+  const mail = `${isCompany(m.fromName, m.fromAddr) ? "its" : "their"} mail${narrow ? ` with ${narrow}` : ""}`;
+  const marks = [rule.read && "marked read", rule.star && "starred"].filter(Boolean).join(" and ");
+  if (rule.place === "inbox") return rule.read ? `A rule marks ${mail} read${rule.star ? " and stars it" : ""}.` : `A rule stars ${mail}.`;
+  return `A rule ${rule.place === "archive" ? `sends ${mail} to the archive` : `files ${mail} under ${place}`}${marks ? `, ${marks}` : ""}.`;
 }

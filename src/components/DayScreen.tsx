@@ -1,9 +1,14 @@
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Icon } from "./Icon";
 import { api, type AiOvernight, type ThreadRow } from "../api";
+import { coming, needs, waitingNow } from "../app/ahead";
 import { asRow } from "../app/rows";
+import { waitNames } from "../app/settled";
+import { bareSubject, nextDays } from "../coming";
+import { callName } from "../names";
+import { restSaid } from "../needs";
 import { closeScreen, letOlderGo, olderLater, olderOffered, olderSpan, start, todaysWords } from "../day";
-import { waitedFor, waitingSince } from "../listDays";
+import { waitedFor } from "../listDays";
 import { typing } from "../keys";
 import { setSetting, settings } from "../settings";
 import { weekReport, weekStart } from "../tide";
@@ -82,15 +87,12 @@ function Overnight(props: { since: number; onOpen: (row: ThreadRow) => void }) {
 
 const sender = (t: ThreadRow) => t.fromName || t.fromAddr;
 
-/** The tide (docs/design/ui.md §4.7a): the first open of a day when something waits on the person. A sky that
- * follows the hour, then what needs them, what waits on others, what came back and what there is to read, all
- * from the store on this computer. Enter starts with the first, Esc goes to the inbox. */
 /** Friday's look back at the week (idea 134): what came, what was cleared, the quietest day and asks gone quiet.
  * All from this computer: arrival times and the Inbox Zero log. */
-function WeekCard(props: { waiting: ThreadRow[]; onOpen: (row: ThreadRow) => void }) {
+function WeekCard(props: { onOpen: (row: ThreadRow) => void }) {
   const [arrived, setArrived] = createSignal<number[] | null>(null);
   void api.arrivals(weekStart(new Date())).then(setArrived, () => setArrived([]));
-  const stale = () => props.waiting.filter((t) => Date.now() / 1000 - t.date > 7 * 86_400);
+  const stale = () => waitingNow().filter((w) => Date.now() / 1000 - w.date > 7 * 86_400);
   return (
     <Show when={arrived()}>
       {(a) => {
@@ -113,7 +115,7 @@ function WeekCard(props: { waiting: ThreadRow[]; onOpen: (row: ThreadRow) => voi
                       <>
                         {i() ? ", " : ""}
                         <button type="button" class="link" onClick={() => props.onOpen(t)}>
-                          {sender(t)}
+                          {waitNames(t)}
                         </button>
                       </>
                     )}
@@ -197,12 +199,17 @@ function Older(props: { onLook: () => void }) {
   );
 }
 
+/** The tide (docs/design/ui.md §4.7a): the first open of a day when something waits on the person. A sky that
+ * follows the hour, then what needs them, the next days, who owes them an answer, what came back and what there is to
+ * read, all from the store on this computer. Enter starts with the first, Esc goes to the inbox. */
 export function DayScreen(props: {
   name: string;
   /** Start the run through what needs the person (Enter). */
   onStart: () => void;
   /** Every question nobody answered, on its own screen. */
   onWaiting: () => void;
+  /** Coming up, at this one. */
+  onComing: (key: string) => void;
   /** Go through the older conversations one at a time. */
   onOlder: () => void;
   /** Done all the updates that came in (Shift+E). */
@@ -213,19 +220,27 @@ export function DayScreen(props: {
   paused: () => boolean;
 }) {
   const s = () => start()!;
-  const first = () => s().needYou[0] ?? s().back[0] ?? s().waiting[0];
+  const need = () => needs()?.list ?? [];
+  const waits = waitingNow;
+  const ahead = createMemo(() => nextDays(coming() ?? []));
+  const first = () => need()[0]?.row ?? s().back[0] ?? s().waiting[0];
   const hour = new Date().getHours();
   const night = hour >= 19 || hour < 6;
   const greeting = () => {
     const when = hour < 12 && hour >= 5 ? "Good morning" : hour < 18 && hour >= 12 ? "Good afternoon" : "Good evening";
-    return `${when}${props.name ? `, ${props.name}` : ""}. ${todaysWords(s().needYou.length)}`;
+    return `${when}${props.name ? `, ${props.name}` : ""}. ${needs() ? todaysWords(need().length) : ""}`;
   };
   const kicker = () =>
     new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
   const startLabel = () => {
     const f = first();
-    return f ? `Start with ${sender(f).split(" ")[0]}` : "Start";
+    if (!f) return "Go to the inbox";
+    // A reminder that rang is about the person's own mail: it names who it went to.
+    if (!s().waiting.includes(f)) return `Start with ${callName(f.fromName, f.fromAddr)}`;
+    const asked = waits().find((w) => w.id === f.id)?.to[0];
+    return asked ? `Start with ${callName(asked.name, asked.email)}` : "Start";
   };
+  const begin = () => (first() ? props.onStart() : closeScreen());
   const overnight = () => {
     const parts = [`${s().newSince} came in since you were here`];
     if (s().rest) parts.push(`${s().rest} went to Other`);
@@ -236,7 +251,7 @@ export function DayScreen(props: {
   const onKey = (e: KeyboardEvent) => {
     if (props.paused() || typing(e)) return;
     if (e.key === "Escape") closeScreen();
-    else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) props.onStart();
+    else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) begin();
     else if (e.key === "E" && e.shiftKey && s().rest) props.onDoneUpdates();
     else return;
     e.preventDefault();
@@ -246,15 +261,14 @@ export function DayScreen(props: {
   onCleanup(() => window.removeEventListener("keydown", onKey, true));
 
   // One line each: who and since when, then the subject with the first words after it.
-  const Line = (c: { row: ThreadRow; when?: string; lead?: string; words?: string }) => (
+  const Line = (c: { row: ThreadRow; who?: string; when?: string; what?: string; words?: string }) => (
     <button type="button" class="tide-line" onClick={() => props.onOpen(c.row)}>
       <span class="who">
-        <strong>{sender(c.row)}</strong>
+        <strong>{c.who ?? sender(c.row)}</strong>
         <span class="when">{c.when}</span>
       </span>
       <span class="what">
-        {c.lead}
-        <span class="subject">{c.row.subject || "(no subject)"}</span>
+        <span class="subject">{c.what ?? bareSubject(c.row.subject)}</span>
         <Show when={c.words}>
           {" "}
           <span class="words">{c.words}</span>
@@ -287,35 +301,54 @@ export function DayScreen(props: {
       <Overnight since={s().since} onOpen={props.onOpen} />
 
       <Show when={settings.weekCard && new Date().getDay() === 5}>
-        <WeekCard waiting={s().waiting} onOpen={props.onOpen} />
+        <WeekCard onOpen={props.onOpen} />
       </Show>
 
       <div class="tide-columns">
         <section aria-labelledby="tide-need">
           <h2 id="tide-need">
-            Needs you <span class="count">{s().needYou.length || ""}</span>
+            Needs you <span class="count">{need().length || ""}</span>
           </h2>
-          <For each={s().needYou.slice(0, 5)} fallback={<p class="tide-empty">Nothing new waits on you.</p>}>
-            {(t) => <Line row={t} when={waitedFor(t.date)} words={t.snippet} />}
+          <For each={need().slice(0, 5)} fallback={<p class="tide-empty">{needs() ? "Nothing new waits on you." : "Reading your mail…"}</p>}>
+            {(n) => <Line row={n.row} when={waitedFor(n.row.date)} words={n.why} />}
           </For>
-          <Show when={s().needYou.length > 5}>
+          <Show when={need().length > 5}>
             <button type="button" class="link tide-more" onClick={props.onStart}>
-              and {s().needYou.length - 5} more
+              and {need().length - 5} more
             </button>
+          </Show>
+          <Show when={needs()?.rest}>
+            <p class="tide-rest">{restSaid(needs()!)}</p>
           </Show>
           <Older onLook={props.onOlder} />
         </section>
 
-        <section aria-labelledby="tide-waiting">
-          <h2 id="tide-waiting">
-            Waiting on others <span class="count">{s().waiting.length || ""}</span>
+        <section aria-labelledby={ahead().length ? "tide-coming" : "tide-waiting"}>
+          <Show when={ahead().length}>
+            <h2 id="tide-coming">Coming up</h2>
+            <For each={ahead()}>
+              {(d) => (
+                <button type="button" class="tide-line" onClick={() => props.onComing(d.key)} title="Open Coming up">
+                  <span class="who">
+                    <strong>{d.what}</strong>
+                    <span class="when">{d.when}</span>
+                  </span>
+                  <span class="what">{d.under}</span>
+                </button>
+              )}
+            </For>
+          </Show>
+          <h2 id="tide-waiting" classList={{ "tide-sub": !!ahead().length }}>
+            Waiting on others <span class="count">{waits().length || ""}</span>
           </h2>
-          <For each={s().waiting.slice(0, 4)} fallback={<p class="tide-empty">Nobody owes you an answer.</p>}>
-            {(t) => <Line row={t} when={waitingSince(t.date)} lead="You wrote: " />}
+          <For each={waits().slice(0, 4)} fallback={<p class="tide-empty">Nobody owes you an answer.</p>}>
+            {(w) => <Line row={w} who={waitNames(w)} when={waitedFor(w.date)} what={w.ask ? `You asked: ${w.ask}` : `You wrote: ${bareSubject(w.subject)}`} />}
           </For>
-          <button type="button" class="link tide-more" onClick={props.onWaiting}>
-            Everything you asked
-          </button>
+          <Show when={waits().length}>
+            <button type="button" class="link tide-more" onClick={props.onWaiting}>
+              {waits().length > 4 ? `and ${waits().length - 4} more` : "Everything you asked"}
+            </button>
+          </Show>
           <Show when={s().back.length}>
             <h2 class="tide-sub">
               Came back today <span class="count">{s().back.length}</span>
@@ -350,7 +383,7 @@ export function DayScreen(props: {
             Done all {s().rest} updates
           </button>
         </Show>
-        <button type="button" class="primary" onClick={props.onStart} title={`${startLabel()} (Enter)`}>
+        <button type="button" class="primary" onClick={begin} title={`${startLabel()} (Enter)`}>
           {startLabel()}
         </button>
       </footer>

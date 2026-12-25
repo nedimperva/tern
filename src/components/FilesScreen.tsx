@@ -3,12 +3,11 @@
 // kind, received or sent, size and account; the picked file shows beside the list with the mail it came in, or the
 // files lay out as a grid. Read from this computer: nothing downloads until a file is shown, opened or saved.
 
-import { sidebarKey } from "../app/panes";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { api, type MessageRow, type PersonFile } from "../api";
-import { open } from "../app/conversation";
+import { leaveScreen, openFrom } from "../app/conversation";
 import { asRow } from "../app/rows";
-import { accounts, docked, openRow, setFilesOpen, setViewing, viewing } from "../app/state";
+import { accounts, hasKeys, openRow, setViewing } from "../app/state";
 import { type DateRange, rangeLabel, span } from "../dateRange";
 import { dayHeading } from "../listDays";
 import { setSetting, settings } from "../settings";
@@ -16,6 +15,7 @@ import { KINDS, kindOf } from "./Companion";
 import { underHeading, when } from "../listDays";
 import { Chip, Choices, chipOpen, DatePanel, Ticks } from "./Filters";
 import { Icon } from "./Icon";
+import { createFind, ScreenHead } from "./ScreenHead";
 
 const kb = (n: number) => (n > 1_000_000 ? `${(n / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1000))} kB`);
 const SIZES = [
@@ -40,7 +40,7 @@ export function FilesScreen() {
   const [way, setWay] = createSignal("all");
   const [size, setSize] = createSignal("any");
   const [account, setAccount] = createSignal("all");
-  const [typed, setTyped] = createSignal("");
+  const find = createFind();
   const [index, setIndex] = createSignal(0);
   const grid = () => settings.filesView === "grid";
 
@@ -61,8 +61,7 @@ export function FilesScreen() {
     if (way() === "sent" && !f.mine) return false;
     if (f.size < (SIZES.find((s) => s.value === size())?.min ?? 0)) return false;
     if (account() !== "all" && String(f.accountId) !== account()) return false;
-    const words = typed().trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return words.every((w) => `${f.name} ${f.from} ${f.subject}`.toLowerCase().includes(w));
+    return find.matches(`${f.name} ${f.from} ${f.subject}`);
   };
   const shown = createMemo(() => (files() ?? []).filter((f) => passes(f)));
   const count = (skip: "from" | "kind", of: (f: PersonFile) => string) => {
@@ -78,7 +77,6 @@ export function FilesScreen() {
   createEffect(on([shown], () => setIndex(0), { defer: true }));
 
   const picked = () => shown()[index()];
-  const close = () => setFilesOpen(false);
   const show = async (f: PersonFile | undefined) => {
     if (!f) return;
     try {
@@ -93,15 +91,13 @@ export function FilesScreen() {
     try {
       const m = (await api.messageRows([f.messageId]))[0];
       if (!m) return;
-      close();
-      void open(asRow(m), false);
+      void openFrom("files", asRow(m));
     } catch {
       // As above.
     }
   };
 
   let list!: HTMLDivElement;
-  let search!: HTMLInputElement;
   /** Cards in a row of the grid, for ↑ and ↓. */
   const across = () => (grid() ? Math.max(1, Math.round(list.clientWidth / 196)) : 1);
   const point = (i: number) => {
@@ -109,18 +105,16 @@ export function FilesScreen() {
     list.querySelector(`[data-i="${index()}"]`)?.scrollIntoView({ block: "nearest" });
   };
   const onKey = (e: KeyboardEvent) => {
-    if (viewing() || chipOpen()) return;
+    if (!hasKeys("files") || chipOpen()) return;
     const typing = e.target instanceof HTMLInputElement;
-    if (e.key === "Escape") {
-      if (typing && typed()) setTyped("");
-      else close();
-    } else if (e.key === "ArrowDown") point(index() + across());
+    if (find.key(e)) void 0;
+    else if (e.key === "Escape") leaveScreen();
+    else if (e.key === "ArrowDown") point(index() + across());
     else if (e.key === "ArrowUp") point(index() - across());
     else if (e.key === "ArrowRight" && grid() && !typing) point(index() + 1);
     else if (e.key === "ArrowLeft" && grid() && !typing) point(index() - 1);
     else if (e.key === "Enter") void openMail(picked());
-    else if (e.key === " " && (!typing || !typed())) void show(picked());
-    else if (e.key === "/" && !typing) search.focus();
+    else if (e.key === " " && (!typing || !find.typed())) void show(picked());
     else return;
     e.preventDefault();
     e.stopPropagation();
@@ -130,24 +124,13 @@ export function FilesScreen() {
 
   return (
     <section class="tool-screen files-screen" aria-label="Files">
-      <header class="screen-head" data-tauri-drag-region="deep">
-        <Show when={!docked()}>
-          <button type="button" class="icon-button" onClick={sidebarKey} title="Show the sidebar (Ctrl+\)" aria-label="Show the sidebar">
-            <Icon name="panel-left" size={17} />
-          </button>
-        </Show>
-        <button type="button" class="icon-button" onClick={close} title="Back to the mail (Esc)" aria-label="Back to the mail">
-          <Icon name="arrow-left" size={17} />
-        </button>
-        <h1>Files</h1>
-        <span class="count" title="Files in Trash and Spam are left out">
-          {files() === null ? "" : shown().length === files()!.length ? shown().length.toLocaleString() : `${shown().length.toLocaleString()} of ${files()!.length.toLocaleString()}`}
-        </span>
-        <span class="spacer" />
-        <label class="screen-find" title="Find by name, sender or subject (/)">
-          <Icon name="search" size={15} />
-          <input ref={search} placeholder="Search" value={typed()} onInput={(e) => setTyped(e.currentTarget.value)} aria-label="Find a file" />
-        </label>
+      <ScreenHead
+        title="Files"
+        count={files() === null ? "" : shown().length === files()!.length ? shown().length.toLocaleString() : `${shown().length.toLocaleString()} of ${files()!.length.toLocaleString()}`}
+        hint="Files in Trash and Spam are left out"
+        find={find}
+        findHint="Find by name, sender or subject"
+      >
         <div class="view-switch">
           <button type="button" aria-pressed={!grid()} class="icon-button" classList={{ on: !grid() }} onClick={() => setSetting("filesView", "list")} title="A list with a preview" aria-label="List">
             <Icon name="list" size={16} />
@@ -156,7 +139,7 @@ export function FilesScreen() {
             <Icon name="grid" size={16} />
           </button>
         </div>
-      </header>
+      </ScreenHead>
 
       <div class="screen-chips">
         <Chip label={rangeLabel(range())} set={range().kind !== "any"} onClear={() => setRange({ kind: "any" })}>

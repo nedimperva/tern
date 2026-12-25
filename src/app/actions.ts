@@ -5,10 +5,9 @@ import { batch, createSignal } from "solid-js";
 import { api, moves, type Action, type Applied, type Folder, type MessageRow, type ThreadRow } from "../api";
 import { leave, pop, type Way } from "../motion";
 import { ROLE_NAMES } from "../components/Rail";
-import { until } from "../components/ConversationRow";
 import { countCleared } from "../zero";
 import { rowKey } from "./rows";
-import { open } from "./conversation";
+import { close, fromScreen, open } from "./conversation";
 import { unsubscribeTarget } from "../unsubscribe";
 import { fromLink } from "./composing";
 import { go, load, refresh } from "./list";
@@ -35,6 +34,7 @@ import {
 } from "./state";
 import { showToast } from "./toast";
 import { remember } from "./recent";
+import { until } from "../times";
 
 const DONE: Record<Exclude<Action, object>, string> = {
   archive: "Archived",
@@ -91,8 +91,10 @@ function dropRows(hit: ThreadRow[], way: Way = "fade") {
     setFocus(next);
     setSelection(new Set<string>());
   });
+  // Opened from Coming up, Files and the like: finished, it goes back there, not on to the next in the list.
+  if (wasOpen && fromScreen()) close();
   // The open mail leaves the way its row did, and the next one fades in after it (idea 83).
-  if (wasOpen) void open(left[next], undefined, way === "right" ? "gone-right" : way === "left" ? "gone-left" : way === "up" ? "gone-up" : "switch");
+  else if (wasOpen) void open(left[next], undefined, way === "right" ? "gone-right" : way === "left" ? "gone-left" : way === "up" ? "gone-up" : "switch");
 }
 
 // What snoozing from the one-at-a-time run does once a time is picked: that card leaves the run.

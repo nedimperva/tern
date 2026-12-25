@@ -2,6 +2,8 @@
 // Yesterday, then the weekday for the rest of the week, then the month. Older mail would otherwise give a heading
 // for every day.
 
+import { daysTo } from "./times";
+
 type Dated = { date: number; followUp?: boolean };
 
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: "long" });
@@ -37,6 +39,19 @@ export function dayHeading(row: Dated, above: Dated | undefined, now = Date.now(
   const today = startOfDay(now);
   if (above && groupKey(above, today) === groupKey(row, today)) return null;
   return dayGroup(row, now);
+}
+
+/** The heading of a snoozed conversation: when it returns (idea 165). `back` in seconds. */
+export function backGroup(back: number, now = Date.now()): string {
+  const days = daysTo(back, now);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Tomorrow";
+  // The days left of this week, which ends on Sunday.
+  const left = (7 - new Date(now).getDay()) % 7;
+  if (days <= left) return "This week";
+  if (days <= left + 7) return "Next week";
+  const d = new Date(back * 1000);
+  return d.getFullYear() === new Date(now).getFullYear() ? month.format(d) : monthYear.format(d);
 }
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });

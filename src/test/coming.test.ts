@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { expect, test } from "vitest";
 import type { MessageRow } from "../api";
-import { around, bareSubject, comingDays, comingIn, type Source } from "../coming";
+import { around, bareSubject, billIn, clashes, comingDays, comingIn, nextDays, shortName, type Source } from "../coming";
 
 // Tuesday, 22 December 2026, 9:00.
 const now = new Date(2026, 11, 22, 9).getTime() / 1000;
@@ -82,4 +82,59 @@ test("an invitation says its own day, until it is called off or declined", () =>
   expect(with_([asked], "yes")[0].from).toBe("Ada Lovelace");
   expect(with_([asked], "no")).toEqual([]);
   expect(with_([{ ...mail("Cancelled", "Sorry"), invite: ics("CANCEL") }, asked])).toEqual([]);
+});
+
+test("a deadline stands on its own day, with the question it is for, and the other day keeps its line", () => {
+  const got = read([mail("Lease renewal", "They need our answer by Thursday. Are you happy with the new notice period?\n\nThe lease itself starts on 1 January.", { fromName: "Priya Nair" })]);
+  expect(got.map((c) => [c.kind, on(c.at), c.what])).toEqual([
+    ["yours", "Thu Dec 24 2026", "Are you happy with the new notice period?"],
+    ["plan", "Fri Jan 01 2027", "Lease renewal"],
+  ]);
+  const plain = read([mail("Lease renewal", "They need our answer by Thursday.", { fromName: "Priya Nair" })]);
+  expect(plain.map((c) => [c.kind, c.what, c.from])).toEqual([["yours", "They need our answer by Thursday.", "Priya, Lease renewal"]]);
+  // It is not the person's to do.
+  expect(read([mail("Parcel", "It arrives by Thursday.")])).toEqual([]);
+});
+
+test("an answer takes the question out of the days ahead", () => {
+  const asked = mail("Keys", "Can you bring the keys by Thursday?", { threadId: "k", days: 1 });
+  expect(read([asked])).toHaveLength(1);
+  expect(read([mail("Re: Keys", "Yes.", { threadId: "k", fromAddr: "me@example.com", days: 0 }), asked])).toEqual([]);
+});
+
+test("a bill to pay says its day and how much; a receipt does not", () => {
+  const sent = now - 86_400;
+  const bill = billIn("Invoice INV-7", "Your invoice INV-7 is ready.\nAmount due: $19.00\nDue date: 24 December 2026", sent, false, now);
+  expect(bill && on(bill.at)).toBe("Thu Dec 24 2026");
+  expect(bill?.amount).toContain("19");
+  expect(billIn("Your receipt", "Order number: CC-88231\nTotal: €11.00\nPaid on 24 December 2026.", sent, false, now)).toBeNull();
+});
+
+test("two things at the same time are found", () => {
+  const got = read([mail("Offsite", "The offsite is on 28 December, 10:00 to 16:00."), mail("Review", "Design review on 28 December at 14:00."), mail("Dinner", "Dinner on 28 December at 19:00.")]);
+  const [offsite, review, dinner] = got;
+  expect(clashes(offsite, got).map((c) => c.what)).toEqual(["Review"]);
+  expect(clashes(review, got).map((c) => c.what)).toEqual(["Offsite"]);
+  expect(clashes(dinner, got)).toEqual([]);
+});
+
+test("the morning's next days: a line a day, for today and the four after it", () => {
+  const got = nextDays(
+    read([
+      mail("Budget", "Hello. Can you send me the numbers by Wednesday?", { fromName: "Priya Nair", fromAddr: "priya@example.com" }),
+      mail("Trip", "Hello. Can you book the hotel by Wednesday?", { fromName: "Tomas Vega", fromAddr: "tomas@example.com" }),
+      mail("Invoice INV-2026-1142", "Your invoice INV-2026-1142 is ready.\nAmount due: €19.00\nDue date: 24 December 2026", { fromName: "Cloud Host", fromAddr: "hello@cloud-host.example" }),
+      mail("January offsite", "The offsite is set for Friday 1 January, 10:00 to 16:00."),
+    ]),
+    now * 1000,
+  );
+  expect(got.map((d) => [d.what, d.under, d.when])).toEqual([
+    ["Answer Priya, then Tomas", "Two things tomorrow", "tomorrow"],
+    ["Cloud Host, €19.00 due", "Invoice INV-2026-1142", "Thursday"],
+  ]);
+});
+
+test("a name short enough for the middle of a line", () => {
+  expect(shortName({ kind: "plan", what: "Offsite on Monday: the plan for the day" })).toBe("Offsite");
+  expect(shortName({ kind: "booking", what: "Your tickets: Bergen to Oslo" })).toBe("Bergen to Oslo");
 });

@@ -2652,6 +2652,23 @@ fn snoozed_conversations_leave_the_inbox_until_due_or_answered() {
     assert_eq!(woke.iter().map(|m| m.id).collect::<Vec<_>>(), [later]);
     assert_eq!(subjects(&store, "inbox"), ["now", "later"]);
 
+    // The next to come back leads, whatever the mail's own date; the sidebar counts them.
+    store.insert_messages(account, inbox, &[message(4, "tonight", 50), message(5, "next week", 300)]).unwrap();
+    let id = |subject: &str| {
+        let rows = store.list_threads(&ListTarget::Role("inbox".into()), None, 9).unwrap();
+        rows.iter().find(|t| t.latest.subject == subject).unwrap().latest.id
+    };
+    let (tonight, week) = (id("tonight"), id("next week"));
+    store.snooze(&[week], 90_000, 6_000).unwrap();
+    store.snooze(&[tonight], 7_000, 6_000).unwrap();
+    store.snooze(&[later], 8_000, 6_000).unwrap();
+    assert_eq!(subjects(&store, SNOOZED), ["tonight", "later", "next week"]);
+    let after = Some(Cursor { date: 50, id: tonight });
+    let page = store.list_threads(&ListTarget::Role(SNOOZED.into()), after, 1).unwrap();
+    assert_eq!(page.iter().map(|t| t.latest.subject.as_str()).collect::<Vec<_>>(), ["later"]);
+    assert_eq!(store.put_away().unwrap(), (3, 0));
+    store.unsnooze(&[tonight, week, later]).unwrap();
+
     // A reply brings it back early.
     store.snooze(&[later], 9_000, 1_000).unwrap();
     let reply = NewMessage { in_reply_to: Some("1@example.com".into()), ..message(3, "Re: later", 2_000) };

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { dueIn, promisesIn } from "../promises";
+import { dueIn, promisesIn, taskWords } from "../promises";
 
 const at = Math.floor(new Date(2026, 9, 26, 10).getTime() / 1000);
 const m = (id: number, fromAddr: string, fromName: string, bodyText: string) => ({ id, fromAddr, fromName, bodyText, snippet: "", date: at });
@@ -13,22 +13,21 @@ describe("promises in a conversation", () => {
   ];
   const found = promisesIn(thread, mine);
 
-  it("splits what you owe from what is owed to you", () => {
-    expect(found.filter((p) => p.yours).map((p) => [p.who, p.text])).toEqual([
-      ["Ana", "Can you confirm the EU totals by Thursday?"],
-      ["You", "I'll check the numbers tomorrow morning."],
-    ]);
+  it("splits what you owe from what is owed to you, and lets an answered question go", () => {
+    expect(promisesIn(thread.slice(0, 1), mine).filter((p) => p.yours).map((p) => [p.who, p.text])).toEqual([["Ana", "Can you confirm the EU totals by Thursday?"]]);
+    expect(found.filter((p) => p.yours).map((p) => [p.who, p.text])).toEqual([["You", "I'll check the numbers tomorrow morning."]]);
     expect(found.filter((p) => !p.yours).map((p) => [p.who, p.text])).toEqual([["Ana", "I will send the board pack on Friday."]]);
   });
 
   it("reads the day it is due and leaves quotes alone", () => {
     // Sent on Monday 26 October: "by Thursday" is the 29th, "on Friday" the 30th, "tomorrow" the 27th.
-    expect(new Date(found[0].due! * 1000).getDate()).toBe(29);
-    expect(new Date(found[1].due! * 1000).getDate()).toBe(30);
-    expect(new Date(found[2].due! * 1000).getDate()).toBe(27);
+    const asked = promisesIn(thread.slice(0, 1), mine);
+    expect(new Date(asked[0].due! * 1000).getDate()).toBe(29);
+    expect(new Date(asked[1].due! * 1000).getDate()).toBe(30);
+    expect(new Date(found[1].due! * 1000).getDate()).toBe(27);
     expect(dueIn("Whenever suits you.", at)).toBeNull();
-    expect(found).toHaveLength(3);
-    expect(new Set(found.map((p) => p.key)).size).toBe(3);
+    expect(found).toHaveLength(2);
+    expect(new Set([...found, ...asked].map((p) => p.key)).size).toBe(3);
   });
 
   it("reads Bosnian words whole", () => {
@@ -60,5 +59,32 @@ describe("promises in a conversation", () => {
       ["GamaTrade", false, "Ok, poslacu sutra brzom postom."],
     ]);
     expect(new Date(bs[1].due! * 1000).getDate()).toBe(27);
+  });
+
+  it("keeps a question open while the answer is only a draft, and one mail knows about later ones", () => {
+    const draft = { ...thread[1], draftId: 7 };
+    expect(promisesIn([thread[0], draft], mine).filter((p) => p.yours).map((p) => p.who)).toEqual(["Ana"]);
+    expect(promisesIn([thread[0]], mine, { mine: at + 60, theirs: at }).filter((p) => p.asked)).toEqual([]);
+    const mineAsked = m(7, "me@x.com", "Me", "Can you send me the keys?");
+    expect(promisesIn([mineAsked], mine)).toHaveLength(1);
+    expect(promisesIn([mineAsked, m(8, "ana@x.com", "Ana", "They are on their way.")], mine)).toEqual([]);
+  });
+
+  it("gives a question the day the mail wants it by", () => {
+    const [p] = promisesIn([m(9, "ana@x.com", "Ana Rossi", "They need our answer by Friday.\n\nAre you happy with the new notice period, or shall I push back?")], mine);
+    expect(p).toMatchObject({ asked: true, who: "Ana" });
+    expect(new Date(p.due! * 1000).getDate()).toBe(30);
+  });
+
+  it("words a task as something to do", () => {
+    const task = (text: string, asked = true) => taskWords({ text, asked, who: "Priya" }, "Lease renewal");
+    expect(task("Are you happy with the new notice period, or shall I push back?")).toBe("Answer Priya: the new notice period");
+    expect(task("Can you confirm the EU totals by Thursday?")).toBe("Confirm the EU totals");
+    expect(task("Could you please send the signed copy to Jonas?")).toBe("Send the signed copy to Jonas");
+    expect(task("Možeš li poslati konačan broj u četvrtak?")).toBe("Poslati konačan broj");
+    expect(task("Please send the numbers.")).toBe("Send the numbers");
+    expect(task("Can you come?")).toBe("Answer Priya: Lease renewal");
+    expect(task("Does Tuesday suit you?")).toBe("Answer Priya: Lease renewal");
+    expect(task("I'll read it tonight.", false)).toBe("I'll read it tonight");
   });
 });
