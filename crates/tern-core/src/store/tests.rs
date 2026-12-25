@@ -2653,7 +2653,9 @@ fn snoozed_conversations_leave_the_inbox_until_due_or_answered() {
     assert_eq!(subjects(&store, "inbox"), ["now", "later"]);
 
     // The next to come back leads, whatever the mail's own date; the sidebar counts them.
-    store.insert_messages(account, inbox, &[message(4, "tonight", 50), message(5, "next week", 300)]).unwrap();
+    store
+        .insert_messages(account, inbox, &[message(4, "tonight", 50), message(5, "next week", 300)])
+        .unwrap();
     let id = |subject: &str| {
         let rows = store.list_threads(&ListTarget::Role("inbox".into()), None, 9).unwrap();
         rows.iter().find(|t| t.latest.subject == subject).unwrap().latest.id
@@ -3012,6 +3014,38 @@ fn paper_candidates_find_invoices_and_skip_replies() {
     let got = store.paper_candidates(0).unwrap();
     let subjects: Vec<&str> = got.iter().map(|(m, _)| m.subject.as_str()).collect();
     assert_eq!(subjects, ["Your receipt from Coffee", "Faktura 2026-041"]);
+}
+
+#[test]
+fn a_search_counts_conversations_and_finds_mail_with_someone_both_ways() {
+    let (store, account, inbox, _) = setup();
+    let sent = store.upsert_folder(account, "Sent", "sent").unwrap();
+    let day = 86_400;
+    let to = "ada@x.com, carl@z.com, me@example.com";
+    // In the order they were written: mail without references joins the conversation before it.
+    for (folder, m) in [
+        (inbox, mail(1, "Lease", day, "ada@x.com", "me@example.com")),
+        (sent, mail(4, "Re: Lease", 2 * day, "me@example.com", to)),
+        (inbox, mail(2, "Re: Lease", 3 * day, "ada@x.com", "me@example.com")),
+        (inbox, mail(3, "Lease", 40 * day, "bob@y.com", "me@example.com")),
+    ] {
+        store.insert_messages(account, folder, &[m]).unwrap();
+    }
+
+    // Three mails of one conversation and one of another: two rows, so two found.
+    assert_eq!(store.search_count("lease").unwrap(), 2);
+    assert_eq!(store.search_count("with:ada@x.com").unwrap(), 1);
+    let with = store.search("with:ada@x.com", None, 10).unwrap().rows;
+    assert_eq!(with.len(), 3, "what they wrote and what they were sent");
+
+    // The rows are led by the mail that matched, and know the rest of their conversation.
+    let rows = store.conversations_of(&with.iter().map(|m| m.id).collect::<Vec<_>>()).unwrap();
+    let own = rows.iter().find(|r| r.latest.from_addr == "me@example.com").unwrap();
+    assert_eq!(own.count, 3);
+    // Who it went to: by the name mail gave them, by address when nothing did, never the person themselves.
+    assert_eq!(own.sent_to, ["ada", "carl@z.com"]);
+    assert!(rows.iter().filter(|r| r.latest.id != own.latest.id).all(|r| r.sent_to.is_empty()));
+    assert!(store.conversations_of(&[999]).unwrap().is_empty());
 }
 
 #[test]

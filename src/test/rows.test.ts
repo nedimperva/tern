@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ThreadRow } from "../api";
-import { asRow, keepRows, keyOf, people, rowKey, sameRow, withBest, withGroups } from "../app/rows";
+import { asRow, keepRows, keyOf, oneEach, people, sameRow, withBest, withGroups } from "../app/rows";
 
 const row = (over: Partial<ThreadRow> = {}): ThreadRow =>
   ({
@@ -65,15 +65,21 @@ describe("asRow", () => {
     const hit = asRow({ ...row(), seen: true, fromName: "" });
     expect(hit).toMatchObject({ count: 1, unread: 0, snoozedUntil: null, participants: ["ada@example.com"] });
   });
+});
 
-  it("gives search hits distinct message-level row keys even within one thread", () => {
-    const a = asRow({ ...row({ id: 10, threadId: "t1" }) }, true);
-    const b = asRow({ ...row({ id: 11, threadId: "t1" }) }, true);
-    expect(keyOf(a)).toBe(keyOf(b));
-    expect(rowKey(a)).not.toBe(rowKey(b));
-    const kept = keepRows([a, b], [{ ...a }, { ...b }]);
-    expect(kept[0]).toBe(a);
-    expect(kept[1]).toBe(b);
+describe("oneEach", () => {
+  it("shows a conversation once, led by its newest match, and remembers where the others are", () => {
+    const found = [row({ id: 12, threadId: "a", folderId: 3 }), row({ id: 11, threadId: "a", folderId: 1 }), row({ id: 10, threadId: "b" }), row({ id: 9, threadId: "a", folderId: 1 })];
+    const got = oneEach(found);
+    expect(got.map((r) => r.id)).toEqual([12, 10]);
+    expect(got[0].folders).toEqual([1]);
+    expect(got[1]).toBe(found[2]);
+  });
+  it("adds a page under the rows above it", () => {
+    const above = [row({ id: 12, threadId: "a", folderId: 1 })];
+    const got = oneEach([row({ id: 8, threadId: "a", folderId: 1 }), row({ id: 7, threadId: "c" })], above);
+    expect(got.map((r) => r.id)).toEqual([12, 7]);
+    expect(got[0]).toBe(above[0]);
   });
 });
 

@@ -181,74 +181,49 @@ button.primary kbd {
   min-height: 0;
   display: flex;
 }
+/* What can be done with the selection, in the list's own head, as quiet as the tabs it stands in for (idea 172). */
 .select-bar {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: var(--s-2);
-  padding: 0 var(--s-2);
-  background: var(--accent);
-  color: var(--accent-fg);
-  font-size: var(--t-sm);
+  gap: 2px;
   white-space: nowrap;
 }
-.list-pane > .select-bar {
-  flex: none;
-  height: 44px;
-}
 .select-bar strong {
-  font-size: var(--t-md);
+  margin: 0 var(--s-4) 0 var(--s-1);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
-.select-bar .from {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  opacity: 0.8;
-}
-.select-bar .vsep {
-  flex: none;
-  width: 1px;
-  height: 18px;
-  margin: 0 var(--s-1);
-  background: color-mix(in srgb, var(--accent-fg) 35%, transparent);
-}
-.select-bar .icon-button {
-  color: inherit;
-}
-.select-bar .icon-button:hover {
-  background: color-mix(in srgb, var(--accent-fg) 16%, transparent);
-  color: inherit;
+.select-bar .spacer {
+  flex: 1;
 }
 .select-act {
   flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 var(--s-3);
-  border: 1px solid color-mix(in srgb, var(--accent-fg) 40%, transparent);
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
   border-radius: var(--r-md);
-  background: transparent;
-  color: inherit;
-  font-size: var(--t-sm);
+  background: none;
+  color: var(--fg-1);
 }
 .select-act:hover {
-  background: color-mix(in srgb, var(--accent-fg) 14%, transparent);
+  background: var(--bg-2);
+  color: var(--fg-0);
 }
 .select-act.main {
-  border-color: var(--accent-fg);
-  background: var(--accent-fg);
-  color: var(--accent);
-  font-weight: 600;
+  margin-right: 6px;
+  padding: 0 var(--s-3);
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 500;
 }
-.select-act kbd {
-  margin: 0;
-  border-color: currentColor;
-  background: none;
-  color: inherit;
-  opacity: 0.7;
+.select-act.main:hover {
+  background: var(--accent);
+  filter: brightness(1.08);
+}
+.app.split .select-bar strong {
+  margin-right: var(--s-2);
 }
 .icon-button {
   display: grid;
@@ -694,11 +669,9 @@ button.primary kbd {
   display: flex;
   align-items: center;
   gap: 2px;
+  /* Beside a mail they take a second line rather than be cut (idea 170). */
+  flex-wrap: wrap;
   margin-left: -8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
 }
 .search-chips button {
   flex: none;
@@ -1208,7 +1181,7 @@ button.primary kbd {
   color: var(--fg-0);
   font-weight: 600;
 }
-.splits button:not(.people) > svg {
+.splits button > svg {
   display: none;
 }
 .splits .count {
@@ -1230,40 +1203,16 @@ button.primary kbd {
   }
 }
 /* Beside a conversation the list's column is 340 px: the unread counts go, so every tab's name fits (Starred was cut
-   to "Starre"). New people keeps its count, which is all it shows. */
+   to "Starre"). New people keeps its count, as it has no name there. */
 .app.split .splits button:not(.people) .count{
   display: none;
 }
-/* New people: no name, just the icon and how many wait, in the tabs' own quiet grey with a small dot. It is a tab
-   only while the sidebar is closed; open, the sidebar says it. */
-.splits button.people {
-  position: relative;
-  gap: 4px;
-  color: var(--fg-2);
-}
-.splits button.people .name {
+/* New people is a word like the others (idea 174); beside a mail there is only room for its icon and how many wait. */
+.app.split .splits button.people:not(.active) .name {
   display: none;
 }
-.splits button.people .count {
-  color: inherit;
-  font-weight: 500;
-}
-.splits button.people::after {
-  content: "";
-  position: absolute;
-  top: 9px;
-  left: 12px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 2px var(--bg-0);
-}
-.splits button.people.active::after {
-  display: none;
-}
-.splits button.people:hover {
-  color: var(--fg-0);
+.app.split .splits button.people:not(.active) > svg {
+  display: block;
 }
 
 /* MARK: Conversation rows (§4.1) */
@@ -1286,17 +1235,22 @@ button.primary kbd {
   background: var(--bg-2);
 }
 .crow.selected {
-  background: var(--accent-soft);
+  background: var(--bg-3);
 }
 .crow.focused {
   background: var(--bg-3);
 }
-/* Focused and selected: a deeper tint of the selection, so the row still says it is in it. */
+/* Focused and selected: a ring, as the selection has the focus's own colour (idea 172). */
 .crow.focused.selected {
-  background: color-mix(in srgb, var(--accent) 20%, var(--bg-0));
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
 }
 .crow.selected .mark {
-  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+.crow.selected .mark svg {
+  color: var(--accent);
+  stroke-width: 3;
 }
 /* Two lines: who and when on top, the subject under them. */
 .crow.two {
@@ -1606,6 +1560,52 @@ button.primary kbd {
 .crow .row-quick button:hover {
   background: var(--bg-3);
   color: var(--fg-0);
+}
+/* Sent: it still waits for an answer, as the Waiting screen says (idea 173). */
+.crow .unanswered {
+  flex: none;
+  color: var(--fg-2);
+  font-size: var(--t-sm);
+}
+/* New people: their three answers as words on the row (idea 174). */
+.crow .row-screen {
+  flex: none;
+  display: flex;
+  gap: 2px;
+}
+.crow .row-screen button {
+  height: 26px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--fg-2);
+}
+.crow:hover .row-screen button,
+.crow.focused .row-screen button {
+  color: var(--fg-1);
+}
+.crow:hover .row-screen button:first-child,
+.crow.focused .row-screen button:first-child {
+  color: var(--accent);
+  font-weight: 500;
+}
+.crow .row-screen button:hover {
+  background: var(--bg-2);
+  color: var(--fg-0);
+}
+.crow.focused .row-screen button:hover {
+  background: var(--bg-0);
+}
+/* One quiet sentence under the last row. */
+.list-foot {
+  margin: 0;
+  padding: var(--s-3) var(--s-5) var(--s-5) 40px;
+  color: var(--fg-2);
+  font-size: var(--t-sm);
+}
+.app.split .list-foot {
+  padding-left: 36px;
 }
 @media (hover: hover) {
   .crow:hover .row-quick {
@@ -3718,17 +3718,29 @@ button.fold {
 .command-bar li.active {
   background: var(--bg-3);
 }
-/* A group's name: small capitals on the left, like the headings everywhere else (idea 99). Its own class: the
-   settings' .group (a panel with a rule under it) once drew it centred over a line. */
+/* A group's name, as quiet as every other heading (idea 168). Its own class: the settings' .group (a panel with a
+   rule under it) once drew it centred over a line. */
 .command-bar li.cmd-group {
-  height: 28px;
-  padding-top: var(--s-2);
+  height: 30px;
+  padding-bottom: 4px;
   align-items: flex-end;
-  font-size: var(--t-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: var(--t-sm);
   color: var(--fg-2);
+}
+.command-bar .cmd-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.command-bar .cmd-detail {
+  margin-left: var(--s-2);
+  color: var(--fg-2);
+}
+.command-bar .caps {
+  flex: none;
+  margin-left: var(--s-3);
 }
 .command-bar ul.more {
   -webkit-mask-image: linear-gradient(#000 calc(100% - 40px), transparent);
@@ -9649,6 +9661,22 @@ button.link.danger {
   padding-right: 28px;
 }
 
+/* The label picker is the palette's sister (idea 171): its size, its ground, and a foot of its own. */
+.command-bar.labels .head {
+  padding-left: var(--s-2);
+}
+.command-bar.labels .context {
+  background: none;
+  color: var(--fg-1);
+  font-size: var(--t-lg);
+}
+.command-bar .foot {
+  margin: 0;
+  padding: var(--s-3) var(--s-4);
+  border-top: 1px solid var(--line);
+  color: var(--fg-2);
+  font-size: var(--t-sm);
+}
 /* A nested label's parent that is not a label itself: a heading in the picker, not a choice. */
 .command-bar li.label-head {
   pointer-events: none;
@@ -10362,12 +10390,6 @@ button.fold.said {
   line-height: 24px;
   font-family: var(--font);
   color: var(--fg-1);
-}
-.search-note .coverage {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .search-note .server-link {
   display: inline-flex;

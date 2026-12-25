@@ -926,7 +926,7 @@ impl Store {
         Ok(kept)
     }
 
-    /// How many messages a search finds in all, counting a message kept in several folders once (idea 107). Asked
+    /// How many conversations a search finds in all, as the results show one row for each (ideas 107, 169). Asked
     /// for apart from the search, and only when its first page is full, so the page never waits on the count.
     pub fn search_count(&self, input: &str) -> Result<i64> {
         let q = crate::query::parse(input, now());
@@ -935,8 +935,7 @@ impl Store {
         }
         let mut conditions = Vec::new();
         let mut values: Vec<Value> = Vec::new();
-        let mut sql =
-            "SELECT COUNT(DISTINCT COALESCE(m.message_id, '#' || m.id)) FROM messages m".to_string();
+        let mut sql = "SELECT COUNT(DISTINCT m.account_id || ':' || m.thread_id) FROM messages m".to_string();
         if !q.has_folder {
             conditions.push(
                 "m.folder_id NOT IN (SELECT id FROM folders WHERE role IN ('trash', 'junk', 'drafts'))"

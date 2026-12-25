@@ -8,8 +8,11 @@ import { Icon } from "./Icon";
 import type { ThreadRow } from "../api";
 import { labelColour } from "../colours";
 
-/** "Ana Rossi" alone, or what to call each when several wrote: "Ana, Tom, me". */
-export function participants(row: ThreadRow): string {
+/** "Ana Rossi" alone, or what to call each when several wrote: "Ana, Tom, me". In Sent, and where only the person
+ * wrote, it is who they wrote to (idea 173): every row there was from "me". */
+export function participants(row: ThreadRow, sent = false): string {
+  const to = row.sentTo ?? [];
+  if (to.length && (sent || row.participants.every((n) => n === "me"))) return `To ${to.length === 1 ? to[0] : to.map((n) => callName(n)).join(", ")}`;
   const names = row.participants.length ? row.participants : [row.fromName || row.fromAddr];
   if (names.length === 1) return names[0];
   return names.map((n) => callName(n)).join(", ");
@@ -36,6 +39,12 @@ export function ConversationRow(props: {
   narrow: boolean;
   /** The list has day headings, so a row under one says its time, not its day again. */
   dated?: boolean;
+  /** The list is Sent: who it went to, not who wrote it. */
+  sent?: boolean;
+  /** It waits for an answer, as Waiting says. */
+  unanswered?: boolean;
+  /** New people: the three answers, on the row. */
+  onScreen?: (what: "in" | "other" | "block") => void;
   /** Its newest message is someone else's and waits on the person (the start of the day). */
   needsYou?: boolean;
   onClick: (e: MouseEvent) => void;
@@ -75,7 +84,7 @@ export function ConversationRow(props: {
     >
       <span class="mark">
         {props.selected ? (
-          "✓"
+          <Icon name="check" size={12} />
         ) : props.needsYou ? (
           <span class="needs" title="Waits on you" />
         ) : props.account ? (
@@ -91,7 +100,7 @@ export function ConversationRow(props: {
         when={props.row.group}
         fallback={
           <span class="who">
-            <span class="names">{lit(participants(props.row))}</span>
+            <span class="names">{lit(participants(props.row, props.sent))}</span>
             <Show when={props.row.count > 1}>
               <span class="count">{props.row.count}</span>
             </Show>
@@ -166,6 +175,37 @@ export function ConversationRow(props: {
           </span>
         </Show>
       </span>
+      <Show when={props.unanswered}>
+        <span class="unanswered">no answer yet</span>
+      </Show>
+      <Show when={props.onScreen}>
+        {(decide) => (
+          <span class="row-screen">
+            <For
+              each={
+                [
+                  ["in", "Let in", "Their mail comes to Important from now on (Y)"],
+                  ["other", "To Other", "Their mail goes to Other from now on (Shift+O)"],
+                  ["block", "Block", "Their mail is archived as it arrives (Shift+X)"],
+                ] as const
+              }
+            >
+              {([what, name, says]) => (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  title={says}
+                  onMouseDown={(e) => (e.stopPropagation(), e.preventDefault())}
+                  onDblClick={(e) => e.stopPropagation()}
+                  onClick={(e) => (e.stopPropagation(), decide()(what))}
+                >
+                  {name}
+                </button>
+              )}
+            </For>
+          </span>
+        )}
+      </Show>
       <Show when={props.row.fromServer}>
         <span class="chip from-server" title="Found by the server's search; its text is on its way to this computer">
           From the server

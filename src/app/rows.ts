@@ -6,10 +6,6 @@ import type { MessageRow, ThreadRow } from "../api";
 /** A conversation's identity across reloads: its newest message, and so the row's id, changes as mail arrives. */
 export const keyOf = (r: MessageRow) => `${r.accountId}:${r.threadId}`;
 
-/** A list row's unique identity: search results can hold several messages from one conversation, so each hit is
- * keyed by its message id; conversation lists keep keying by conversation. */
-export const rowKey = (r: MessageRow & { searchHit?: boolean }) => (r.searchHit ? `m:${r.id}` : keyOf(r));
-
 /** New people decides about people, not conversations: a row per sender, their newest conversation first and the
  * rest in `group`, so a choice reaches all they sent. */
 export function people(rows: ThreadRow[]): ThreadRow[] {
@@ -28,11 +24,11 @@ export const withGroups = (rows: ThreadRow[]) => rows.flatMap((r) => [r, ...(r.g
 
 /** `next`, with each row that did not change kept as the very object it was, so the list's <For> keeps its
  * element instead of making it again: during a backfill the list reloads many times a second. */
-export function keepRows<T extends MessageRow & { searchHit?: boolean }>(old: T[], next: T[]): T[] {
+export function keepRows<T extends MessageRow>(old: T[], next: T[]): T[] {
   if (!old.length) return next;
-  const before = new Map(old.map((r) => [rowKey(r), r]));
+  const before = new Map(old.map((r) => [keyOf(r), r]));
   return next.map((r) => {
-    const was = before.get(rowKey(r));
+    const was = before.get(keyOf(r));
     return was && sameRow(was, r) ? was : r;
   });
 }
@@ -47,20 +43,37 @@ export function sameRow(a: object, b: object): boolean {
   });
 }
 
-/** A search's results with its best matches first, each of them once. */
+/** A search's results, a row for each conversation (idea 169): the newest mail that matched leads it, and `folders` is
+ * where the others are. `shown`: the rows above, which take the matches of theirs that come later. */
+export function oneEach(found: ThreadRow[], shown: ThreadRow[] = []): ThreadRow[] {
+  const by = new Map(shown.map((r) => [keyOf(r), r]));
+  for (const r of found) {
+    const first = by.get(keyOf(r));
+    if (!first) by.set(keyOf(r), r);
+    else if (first.folderId !== r.folderId && !first.folders?.includes(r.folderId))
+      by.set(keyOf(r), { ...first, folders: [...(first.folders ?? []), r.folderId] });
+  }
+  return [...by.values()];
+}
+
+/** A search's results with its best matches first, each conversation once. */
 export const withBest = (best: ThreadRow[], found: ThreadRow[]): ThreadRow[] => {
+  const at = new Map(found.map((r, i) => [keyOf(r), i]));
   // A handful of results is read at a glance, and the best ones on top already need no moving.
-  if (!best.length || found.length < 8 || best.every((b) => found.findIndex((r) => r.id === b.id) < best.length && found.some((r) => r.id === b.id))) return found;
-  const ids = new Set(best.map((r) => r.id));
-  return [...best.map((r) => ({ ...r, best: true })), ...found.filter((r) => !ids.has(r.id))];
+  if (!best.length || found.length < 8 || best.every((b) => (at.get(keyOf(b)) ?? best.length) < best.length)) return found;
+  const led = new Set(best.map(keyOf));
+  const others = (b: ThreadRow) => {
+    const r = found[at.get(keyOf(b)) ?? -1];
+    return r ? [r.folderId, ...(r.folders ?? [])].filter((f) => f !== b.folderId) : [];
+  };
+  return [...best.map((b) => ({ ...b, folders: others(b), best: true })), ...found.filter((r) => !led.has(keyOf(r)))];
 };
 
-/** A search hit shown like a conversation row. `searchHit` gives it message-level identity in the results list. */
-export const asRow = (m: MessageRow, searchHit = false): ThreadRow => ({
+/** A mail shown like a conversation row, before its conversation is read. */
+export const asRow = (m: MessageRow): ThreadRow => ({
   ...m,
   snoozedUntil: null,
   count: 1,
   unread: m.seen ? 0 : 1,
   participants: [m.fromName || m.fromAddr],
-  ...(searchHit ? { searchHit: true } : {}),
 });

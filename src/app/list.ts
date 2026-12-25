@@ -2,13 +2,13 @@
 // and which list is on show.
 
 import { batch, createEffect, createSignal, on } from "solid-js";
-import { api, type SearchBest, type Target, type ThreadRow } from "../api";
+import { api, type MessageRow, type SearchBest, type Target, type ThreadRow } from "../api";
 import { refreshStart } from "../day";
 import { timeQuery } from "../perf";
 import { wingBeat } from "../sound";
 import { quietNow, setSetting, settings } from "../settings";
 import { ROLE_NAMES } from "../components/Rail";
-import { asRow, keepRows, keyOf, people, rowKey, withBest } from "./rows";
+import { asRow, keepRows, keyOf, oneEach, people, withBest } from "./rows";
 import { close, open, shut } from "./conversation";
 import { showToast } from "./toast";
 import {
@@ -59,11 +59,11 @@ const PAGE = 100;
 /** A search reads this many at a time, and more as the list is scrolled (idea 107). */
 const SEARCH_PAGE = 200;
 
-/** How many messages the search on show finds in all: its rows while they fit a page, else the engine's count. */
+/** How many conversations the search on show finds in all: its rows while they fit a page, else the engine's count. */
 export const [searchTotal, setSearchTotal] = createSignal<number | null>(null);
 
 /** The best matches of the search on show, and who, which label and files its results share. */
-export const [searchBest, setSearchBest] = createSignal<(SearchBest & { query: string }) | null>(null);
+export const [searchBest, setSearchBest] = createSignal<(Omit<SearchBest, "rows"> & { query: string; rows: ThreadRow[] }) | null>(null);
 /** How long the results wait for their best matches, so the list seldom shifts under the eye: a search answers well
  * under this, and one that takes longer shows its results first. */
 const BEST_WAIT_MS = 150;
@@ -73,6 +73,17 @@ let bestAt = 0;
 
 let exhausted = false;
 let generation = 0;
+/** The search on show has read this many messages, down to this one: its rows are conversations, fewer than that. */
+let searchRead = 0;
+let searchEnd: { date: number; id: number } | null = null;
+
+/** The mails a search found with their conversations' own names, count and labels. What the row previews stays the
+ * mail that matched. */
+async function asThreads(found: MessageRow[]): Promise<ThreadRow[]> {
+  const threads = await api.conversationsOf(found.map((m) => m.id)).catch(() => []);
+  const by = new Map(threads.map((t) => [t.id, t]));
+  return found.map((m) => (by.has(m.id) ? { ...by.get(m.id)!, snippet: m.snippet } : asRow(m)));
+}
 
 export const loadSignatures = () => void api.signatures().then(setSignatures, () => {});
 
@@ -100,7 +111,7 @@ export async function searchServer() {
   if (!q || serverFound().state === "busy") return;
   setServerFound({ query: q, state: "busy", rows: [] });
   try {
-    const rows = (await api.searchServer(q)).map((m) => ({ ...asRow(m, true), fromServer: true }));
+    const rows = oneEach(await asThreads(await api.searchServer(q))).map((r) => ({ ...r, fromServer: true }));
     if (query().trim() !== q) return;
     setServerFound({ query: q, state: "done", rows });
     await load();
@@ -116,15 +127,15 @@ export async function load() {
   const sameList = listed() === key;
   const q = query().trim();
   // Only keep the scrolled length when reloading the same list/search; a new search starts fresh at one page.
-  const want = sameList ? Math.max(SEARCH_PAGE, rows().filter((r) => !r.fromServer).length) : SEARCH_PAGE;
-  let found: { rows: import("../api").MessageRow[]; partial: boolean; hasMore: boolean } | null = null;
+  const want = sameList ? Math.max(SEARCH_PAGE, searchRead) : SEARCH_PAGE;
+  let found: { rows: MessageRow[]; partial: boolean; hasMore: boolean } | null = null;
   let read: ThreadRow[];
   const screening = !q && role() === "new_people";
   const wantRows = screening ? 1000 : sameList ? Math.max(PAGE, rows().length) : PAGE;
   try {
     const stale = searchBest()?.query !== q || Date.now() - bestAt > BEST_AGE_MS;
     if (stale) bestAt = Date.now();
-    const best = q && stale ? api.searchBest(q).then((b) => ({ ...b, query: q }), () => null) : null;
+    const best = q && stale ? api.searchBest(q).then(async (b) => ({ ...b, rows: await asThreads(b.rows), query: q }), () => null) : null;
     found = q ? await api.search(q, null, want) : null;
     if (best && ticket === generation) {
       const got = await Promise.race([best, new Promise<undefined>((r) => setTimeout(() => r(undefined), BEST_WAIT_MS))]);
@@ -136,14 +147,14 @@ export async function load() {
           setSearchBest(b);
           if (!b || listed() !== key) return;
           // Late: the rows on show take them in, and the one in hand stays in hand.
-          const at = focus() > 0 ? current() && rowKey(current()!) : null;
-          const next = withBest(b.rows.map((m) => asRow(m, true)), rows());
-          batch(() => (setRows(next), at && setFocus(Math.max(0, next.findIndex((r) => rowKey(r) === at)))));
+          const at = focus() > 0 ? current() && keyOf(current()!) : null;
+          const next = withBest(b.rows, rows());
+          batch(() => (setRows(next), at && setFocus(Math.max(0, next.findIndex((r) => keyOf(r) === at)))));
         });
     }
     if (!q) setSearchBest(null);
     read = found
-      ? found.rows.map((m) => asRow(m, true))
+      ? oneEach(await asThreads(found.rows))
       : await timeQuery(() => api.listThreads(target(), null, wantRows));
   } catch (e) {
     if (ticket === generation) showToast(String(e), []);
@@ -152,11 +163,13 @@ export async function load() {
   if (ticket !== generation) return;
   // What the server found for this search stays under the local results, until its text is here and they are
   // found locally too.
-  const localIds = new Set(read.map((r) => r.id));
+  const local = new Set(read.map(keyOf));
   // Only under the last page of local results: until then the list still grows.
   const more = !!found && found.hasMore;
-  const fromServer = found && !more && serverFound().query === q ? serverFound().rows.filter((r) => !localIds.has(r.id)) : [];
-  const top = found && searchBest()?.query === q ? searchBest()!.rows.map((m) => asRow(m, true)) : [];
+  const fromServer = found && !more && serverFound().query === q ? serverFound().rows.filter((r) => !local.has(keyOf(r))) : [];
+  const top = found && searchBest()?.query === q ? searchBest()!.rows : [];
+  searchRead = found?.rows.length ?? 0;
+  searchEnd = found?.rows[found.rows.length - 1] ?? null;
   const page = screening ? people(read) : [...withBest(top, read), ...fromServer];
   setPartial(found?.partial ?? false);
   exhausted = found ? !more : screening || page.length < wantRows;
@@ -164,13 +177,13 @@ export async function load() {
   else if (found) void api.searchCount(q).then((n) => ticket === generation && setSearchTotal(Math.max(n, read.length)), () => {});
   else setSearchTotal(null);
   // Focus stays on the same row if reloading the same list and it is still there; switching lists starts at the top.
-  const focusedKey = sameList ? current() && rowKey(current()!) : null;
+  const focusedKey = sameList ? current() && keyOf(current()!) : null;
   batch(() => {
     setRows(keepRows(rows(), page));
     setListed(key);
-    const at = focusedKey ? page.findIndex((r) => rowKey(r) === focusedKey) : -1;
+    const at = focusedKey ? page.findIndex((r) => keyOf(r) === focusedKey) : -1;
     setFocus(at >= 0 ? at : Math.min(focus(), Math.max(0, page.length - 1)));
-    const keys = new Set(page.map(rowKey));
+    const keys = new Set(page.map(keyOf));
     setSelection(new Set([...selection()].filter((k) => keys.has(k))));
   });
 }
@@ -184,23 +197,20 @@ export async function loadMore() {
   try {
     if (searching() && q) {
       // The next page of a search starts after the oldest result shown (idea 107).
-      const found = await api.search(q, { date: last.date, id: last.id }, SEARCH_PAGE);
+      const found = await api.search(q, searchEnd ? { date: searchEnd.date, id: searchEnd.id } : null, SEARCH_PAGE);
+      const page = await asThreads(found.rows);
       if (ticket !== generation) return;
-      const shown = new Set(rows().map(rowKey));
-      const page = found.rows.map((m) => asRow(m, true)).filter((r) => !shown.has(rowKey(r)));
+      searchRead += found.rows.length;
+      searchEnd = found.rows[found.rows.length - 1] ?? searchEnd;
       exhausted = !found.hasMore;
-      setRows([...rows(), ...page]);
-      // The last page is in: what the server found goes under it.
-      if (exhausted && serverFound().query === q) {
-        const localIds = new Set(rows().map((r) => r.id));
-        setRows([...rows(), ...serverFound().rows.filter((r) => !localIds.has(r.id))]);
-      }
+      // Under the last page goes what the server found.
+      setRows(oneEach([...page, ...(exhausted && serverFound().query === q ? serverFound().rows : [])], rows()));
       return;
     }
     const page = await api.listThreads(target(), { date: last.date, id: last.id }, PAGE);
     if (ticket !== generation) return;
-    const shown = new Set(rows().map(rowKey));
-    const fresh = page.filter((r) => !shown.has(rowKey(r)));
+    const shown = new Set(rows().map(keyOf));
+    const fresh = page.filter((r) => !shown.has(keyOf(r)));
     exhausted = page.length < PAGE;
     if (fresh.length) setRows([...rows(), ...fresh]);
   } catch (e) {
@@ -420,7 +430,7 @@ export function move(by: number) {
 export function toggleSelected(row = current()) {
   if (!row) return;
   const next = new Set(selection());
-  const k = rowKey(row);
+  const k = keyOf(row);
   if (next.has(k)) next.delete(k);
   else next.add(k);
   setSelection(next);
@@ -430,10 +440,10 @@ export function toggleSelected(row = current()) {
 export function extend(by: number) {
   const from = current();
   if (!from) return;
-  const next = new Set(selection()).add(rowKey(from));
+  const next = new Set(selection()).add(keyOf(from));
   const to = rows()[focus() + by];
   if (to) {
-    next.add(rowKey(to));
+    next.add(keyOf(to));
     setFocus(focus() + by);
   }
   setSelection(next);

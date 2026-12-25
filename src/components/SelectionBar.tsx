@@ -1,56 +1,67 @@
 import { For, Show } from "solid-js";
-import { act, inTrash, moveToSplit, screen, startLabel, targets, toggleRead } from "../app/actions";
+import { act, inTrash, labelsOf, moveToSplit, screen, startLabel, targets, toggleRead } from "../app/actions";
+import type { MenuItem } from "../app/menu";
 import { role, searching, setSelection, setSnoozing } from "../app/state";
 import { settings } from "../settings";
+import { ActionMenu } from "./ActionMenu";
 import { participants } from "./ConversationRow";
 import { Icon } from "./Icon";
 
-/** Conversations selected (x, Shift+J/K, Ctrl+A): the title bar becomes what can be done with all of them at once
- * (canvas "Tern title bar ideas", 2), in place of the tabs, search and sync. Esc or the cross clears it. */
-export function SelectionBar() {
+type Act = { name: string; key?: string; run: () => void; main?: boolean };
+
+/** Conversations selected (x, Shift+J/K, Ctrl+A): the list's own head becomes what can be done with all of them at
+ * once, in place of the tabs, search and sync, so the rows stay where they are (idea 172). Esc or the cross clears
+ * it. */
+export function SelectionBar(props: { /** The list is narrow, beside a mail: two actions, the rest in the menu. */ narrow: boolean }) {
   const hit = () => targets();
   const from = () => {
     const names = [...new Set(hit().map((r) => participants(r)))];
-    return names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ");
+    return names.length > 6 ? `${names.slice(0, 6).join(", ")} and ${names.length - 6} more` : names.join(", ");
   };
   const unread = () => hit().some((r) => r.unread > 0);
-  const screening = () => role() === "new_people";
-  type Act = { name: string; key?: string; run: () => unknown; main?: boolean };
   const actions = (): Act[] =>
-    screening()
+    role() === "new_people" && !searching()
       ? [
-          { name: "Let them in", key: "Y", run: () => void screen(false), main: true },
-          { name: "Other", key: "Shift O", run: () => void screen(true) },
+          { name: "Let in", key: "Y", run: () => void screen(false), main: true },
+          { name: "To Other", key: "Shift O", run: () => void screen(true) },
         ]
       : [
           { name: "Done", key: "E", run: () => void act("archive"), main: true },
           { name: "Snooze", key: "H", run: () => setSnoozing(hit()) },
-          { name: "Label", key: "L", run: startLabel },
+          ...(hit()[0] && labelsOf(hit()[0].accountId).length ? [{ name: "Label", key: "L", run: startLabel }] : []),
           { name: unread() ? "Mark read" : "Mark unread", key: "U", run: () => void toggleRead() },
-          ...(settings.splitInbox && ["important", "bulk"].includes(role())
-            ? [{ name: role() === "bulk" ? "Move sender to Important" : "Move sender to Other", run: () => void moveToSplit(role() !== "bulk") }]
+          ...(settings.splitInbox && !searching() && ["important", "bulk"].includes(role())
+            ? [{ name: role() === "bulk" ? "Move to Important" : "Move to Other", run: () => void moveToSplit(role() !== "bulk") }]
             : []),
-          { name: !searching() && inTrash() ? "Delete permanently" : "Trash", key: "#", run: () => void act("trash") },
         ];
+  const trash = (): Act => ({ name: !searching() && inTrash() ? "Delete permanently" : "Trash", key: "#", run: () => void act("trash") });
+  const button = (a: Act) => (
+    <button type="button" class="select-act" classList={{ main: !!a.main }} title={a.key ? `${a.name} (${a.key})` : a.name} onClick={a.run}>
+      {a.name}
+    </button>
+  );
+  const rest = (): MenuItem[] => [...actions().slice(2), trash()].map((a) => ({ name: a.name, keys: a.key, run: a.run }));
 
   return (
     <div class="select-bar" role="toolbar" aria-label={`${hit().length} selected`}>
       <button type="button" class="icon-button" aria-label="Clear the selection" title="Clear the selection (Esc)" onClick={() => setSelection(new Set<string>())}>
         <Icon name="x" size={15} />
       </button>
-      <strong>{hit().length} selected</strong>
-      <span class="from">{from()}</span>
-      <span class="vsep" />
-      <For each={actions()}>
-        {(a) => (
-          <button type="button" class="select-act" classList={{ main: !!a.main }} onClick={a.run}>
-            {a.name}
-            <Show when={a.key}>
-              <kbd>{a.key}</kbd>
-            </Show>
-          </button>
-        )}
-      </For>
+      <strong title={from()}>{hit().length} selected</strong>
+      <Show
+        when={!props.narrow}
+        fallback={
+          <>
+            <For each={actions().slice(0, 2)}>{button}</For>
+            <span class="spacer" />
+            <ActionMenu items={rest} />
+          </>
+        }
+      >
+        <For each={actions()}>{button}</For>
+        <span class="spacer" />
+        {button(trash())}
+      </Show>
     </div>
   );
 }

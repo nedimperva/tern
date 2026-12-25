@@ -75,13 +75,6 @@ export const coverage = () => {
     : "Older mail without its text downloaded was searched by sender and subject only.";
 };
 
-/** The same in a few words, for the one-line search note (idea 81); the sentence above is its tooltip. */
-export const coverageShort = () => {
-  const all = progress().reduce((n, p) => n + p.messages, 0);
-  const text = progress().reduce((n, p) => n + p.withText, 0);
-  return text < all ? `text of ${Math.floor((text / all) * 100)}% here, the rest by sender and subject` : "older mail by sender and subject only";
-};
-
 /** The first account's certificate that was refused, if any. */
 export const badCertificate = () => accounts().flatMap((a) => (syncStates()[a.id] === "certificate" && certificates()[a.id]) || [])[0];
 

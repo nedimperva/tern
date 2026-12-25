@@ -300,8 +300,10 @@ export type ThreadRow = MessageRow & {
   group?: ThreadRow[];
   /** Found by searching the server, its text not here yet. */
   fromServer?: boolean;
-  /** Row came from search (message-level identity rather than conversation-level). */
-  searchHit?: boolean;
+  /** Who its newest message went to, when the person wrote it: Sent says "To Priya". */
+  sentTo?: string[];
+  /** Where a search's other matches in the same conversation are, for what is done to the whole of it. */
+  folders?: number[];
   /** One of the best matches, which lead a search's results. */
   best?: boolean;
 };
@@ -494,7 +496,9 @@ export interface Api {
   thread(id: number): Promise<ThreadMessage[]>;
   /** Search with filters (see crates/tern-core/src/query.rs). `partial`: words were not looked for in mail without its text. */
   search(query: string, before: Cursor | null, limit: number): Promise<{ rows: MessageRow[]; partial: boolean; hasMore: boolean }>;
-  /** How many messages a search finds in all (idea 107). */
+  /** The conversations of these messages as list rows, each led by the message given, in the order given. */
+  conversationsOf(ids: number[]): Promise<ThreadRow[]>;
+  /** How many conversations a search finds in all (ideas 107, 169). */
   searchCount(query: string): Promise<number>;
   /** The best matches of a search, and the person, label and files among what it finds. */
   searchBest(query: string): Promise<SearchBest>;
@@ -843,6 +847,7 @@ const tauri: Api = {
   labelConversations: (ids, label, add) => invoke("label_conversations", { ids, label, add }),
   thread: (id) => invoke("thread", { id }),
   search: (query, before, limit) => invoke("search", { query, before, limit }),
+  conversationsOf: (ids) => invoke("conversations_of", { ids }),
   searchCount: (query) => invoke("search_count", { query }),
   searchBest: (query) => invoke("search_best", { query }),
   messageRows: (ids) => invoke("message_rows", { ids }),
@@ -1343,6 +1348,22 @@ function fake(): Api {
   const pending = new Map<number, () => void>();
   let nextToken = 1;
   const row = ({ messageId, toAddrs, bodyText, bodyHtml, bodyLoaded, attachments, draftId, listUnsubscribe, oneClick, ...r }: ThreadMessage): MessageRow => r;
+  /** The conversation of `m` as a list row led by it. */
+  const threadRow = (m: ThreadMessage): ThreadRow => {
+    const all = messages.filter((o) => o.threadId === m.threadId).sort((a, b) => a.date - b.date);
+    const mine = (o: ThreadMessage) => o.fromAddr === account.email || o.fromAddr.startsWith("you@");
+    const nameOf = (addr: string) => messages.find((o) => o.fromAddr === addr)?.fromName ?? addr;
+    return {
+      ...row(m),
+      count: all.length,
+      unread: all.filter((o) => !o.seen).length,
+      flagged: all.some((o) => o.flagged),
+      participants: [...new Set(all.map((o) => (mine(o) ? "me" : o.fromName)))].slice(0, 4),
+      snoozedUntil: snoozed.get(m.threadId) ?? null,
+      labels: labelsOf(m),
+      sentTo: mine(m) ? m.toAddrs.split(",").map((a) => nameOf(a.trim())) : [],
+    };
+  };
   // Every seventh conversation is a newsletter, for the Other split.
   // What the person chose, by address or `@domain`: as the engine's sender_state.
   const senderStates = new Map<string, { state: SenderState; since: number }>();
@@ -1485,18 +1506,10 @@ function fake(): Api {
         if (out.length >= limit) break;
         if (shown.has(m.threadId)) continue;
         shown.add(m.threadId);
-        const all = messages.filter((o) => o.threadId === m.threadId).sort((a, b) => a.date - b.date);
-        const participants = [...new Set(all.map((o) => o.fromName))].slice(0, 4);
         out.push({
-          ...row(m),
-          count: all.length,
-          unread: all.filter((o) => !o.seen).length,
-          flagged: all.some((o) => o.flagged),
-          participants,
-          snoozedUntil: snoozed.get(m.threadId) ?? null,
+          ...threadRow(m),
           // Open the page with #followup to see a follow-up that came due, pinned at the top.
           followUp: location.hash === "#followup" && out.length === 0 && !before,
-          labels: labelsOf(m),
         });
       }
       return out;
@@ -1554,12 +1567,14 @@ function fake(): Api {
       const asleep = terms.includes("is:snoozed");
       const hasFolder = terms.some((t) => /^(?:in|label):/.test(t));
       const from = terms.find((t) => t.startsWith("from:"))?.slice(5);
+      const both = terms.find((t) => t.startsWith("with:"))?.slice(5);
       const named = terms.find((t) => t.startsWith("filename:"))?.slice(9).replaceAll('"', "");
-      terms = terms.filter((t) => !/^(from|filename):/.test(t) && t !== "is:marked" && t !== "has:note" && t !== "is:snoozed" && !/^(?:in|label):/.test(t));
+      terms = terms.filter((t) => !/^(from|with|filename):/.test(t) && t !== "is:marked" && t !== "has:note" && t !== "is:snoozed" && !/^(?:in|label):/.test(t));
       const notes = (m: ThreadMessage) => fakeMarks.filter((k) => k.message === m.id).map((k) => `${k.text} ${k.note}`).join(" ");
       const matched = messages
         .filter((m) => hasFolder || (m.folderId !== 4 && m.folderId !== 5))
         .filter((m) => !from || m.fromAddr.includes(from))
+        .filter((m) => !both || `${m.fromAddr} ${m.toAddrs}`.toLowerCase().includes(both))
         .filter((m) => !named || m.attachments.some((a) => a.name.toLowerCase().includes(named)))
         .filter((m) => !marked || fakeMarks.some((k) => k.message === m.id))
         .filter((m) => !noted || fakeMarks.some((k) => k.message === m.id && k.note))
@@ -1591,13 +1606,8 @@ function fake(): Api {
         more: false,
       };
     },
-    searchCount: async (query) => {
-      const hasFolder = /\b(?:in|label):/i.test(query);
-      const terms = query.toLowerCase().split(/\s+/).filter((t) => t && !t.includes(":"));
-      return messages
-        .filter((m) => hasFolder || (m.folderId !== 4 && m.folderId !== 5))
-        .filter((m) => terms.every((t) => `${m.subject} ${m.fromName} ${m.bodyText}`.toLowerCase().includes(t))).length;
-    },
+    conversationsOf: async (ids) => ids.flatMap((id) => messages.filter((m) => m.id === id).map(threadRow)),
+    searchCount: async (query) => new Set((await api.search(query, null, 100_000)).rows.map((m) => m.threadId)).size,
     apply: async (ids, action) => {
       const before = messages.map((m) => ({ ...m }));
       const dest =

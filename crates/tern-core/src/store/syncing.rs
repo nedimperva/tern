@@ -309,6 +309,18 @@ impl Store {
         Ok(rows)
     }
 
+    /// The conversations of these messages as list rows, each led by the message given: a search shows the mail that
+    /// matched, with its conversation's own count, names, unread and labels (idea 169). In the order given.
+    pub fn conversations_of(&self, ids: &[i64]) -> Result<Vec<ThreadRow>> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare_cached(&format!("SELECT {ROW} FROM messages m WHERE m.id = ?1"))?;
+        let mut rows = Vec::new();
+        for id in ids {
+            rows.extend(stmt.query_row([id], row).optional()?);
+        }
+        conversations(&conn, rows)
+    }
+
     /// Marks bodyless messages as wanted, so the sync worker fetches them before anything else. Returns the
     /// accounts to wake.
     pub fn want_bodies(&self, ids: &[i64]) -> Result<Vec<i64>> {

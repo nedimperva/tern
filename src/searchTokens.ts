@@ -5,6 +5,7 @@ const FILTER_KEYS = new Set([
   "from",
   "to",
   "cc",
+  "with",
   "subject",
   "filename",
   "is",

@@ -13,6 +13,10 @@ export type Binding = {
   /** Works only here; anywhere when left out. */
   context?: Context;
   run: () => unknown;
+  /** Other words the palette finds it by. */
+  also?: string;
+  /** Takes mail away: the palette never lights it by itself. */
+  careful?: boolean;
   /** Left out of the palette (arrow-key twins of letter keys and the like). */
   hidden?: boolean;
   /** Acts again while the key is held. Only moving around does: a held `e` must not archive row after row. */
@@ -89,5 +93,7 @@ export function keyHandler(bindings: () => Binding[], context: () => Context, bl
 }
 
 /** A binding's name without what follows " (" or ": " ("Done (archive)" → "Done"), for the ⋯ menu and the
- * shortcut sheet, where the full name is its tooltip (ideas 20, 21). The palette keeps the full name to search. */
+ * shortcut sheet, where the full name is its tooltip (ideas 20, 21). */
 export const shortName = (name: string) => name.split(/ \(|: /)[0];
+/** What `shortName` leaves out, for the palette to say in grey and to search. */
+export const nameDetail = (name: string) => name.slice(shortName(name).length).replace(/^(: | \()|\)$/g, "") || undefined;

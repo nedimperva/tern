@@ -47,6 +47,7 @@ import {
 import { needRows, setComingAt, watchAhead } from "./app/ahead";
 import { anythingWaits, closeDeck, deckRows, doneUpdates, firstName, runDeck, runOlder } from "./app/deck";
 import { forgetSearch, isTarget, go, loadSignatures, onChange, readProgress, refresh, runSearch, watchList } from "./app/list";
+import { findFor, forThis } from "./app/finding";
 import { reminding, remindIfQuiet, setReminding } from "./app/settled";
 import { checkTodoist } from "./app/tasks";
 import { companionColumn, panes, split, withCompanion } from "./app/panes";
@@ -518,6 +519,8 @@ function Main() {
       <Show when={palette()}>
         <CommandBar
           commands={commands()}
+          first={forThis()}
+          find={findFor}
           start={paletteStart()}
           fallback={paletteFallback}
           onClose={() => batch(() => (setPalette(false), setPaletteStart(undefined), setAimed(null)))}

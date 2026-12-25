@@ -30,7 +30,7 @@ import {
   setViewing,
   toolScreen,
 } from "./state";
-import { keyOf, rowKey } from "./rows";
+import { keyOf } from "./rows";
 import { showToast } from "./toast";
 
 let readTimer: number | undefined;
@@ -109,9 +109,8 @@ async function show(row: ThreadRow, matched: boolean) {
   batch(() => {
     if (cameFrom() && cameFrom()!.thread !== keyOf(row)) setCameFrom(null);
     // The lit row of the list is the mail being read, wherever it was opened from (idea 157).
-    const lit = rows().findIndex((r) => rowKey(r) === rowKey(row));
-    const same = lit >= 0 ? lit : rows().findIndex((r) => keyOf(r) === keyOf(row));
-    if (same >= 0) setFocus(same);
+    const lit = rows().findIndex((r) => keyOf(r) === keyOf(row));
+    if (lit >= 0) setFocus(lit);
     setOpenRow(row);
     setMessages(found);
     // Only the newest message starts open (owner, 2026-10-29): the rest are one line each, opened as the person

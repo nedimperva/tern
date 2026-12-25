@@ -8,6 +8,8 @@ import { type Pledge, promisesIn, taskWords } from "../promises";
 import { setSetting, settings } from "../settings";
 import { daysTo } from "../times";
 import { newWords } from "../words";
+import { isMine } from "./actions";
+import { messages } from "./state";
 import { showToast } from "./toast";
 
 export const [todoistOn, setTodoistOn] = createSignal(false);
@@ -65,6 +67,13 @@ export function startTask(message: number, title: string, due = "", source?: str
   if (!todoistOn()) return showToast("Connect Todoist in Settings → Todoist first", []);
   setSetting("companion", true);
   setTaskBox({ message, title, due, source });
+}
+
+/** A task from the open conversation, its words and day suggested (T). */
+export function taskHere() {
+  const s = suggestTask(messages, isMine);
+  const last = messages[messages.length - 1];
+  if (last) startTask(last.id, s.title, s.due, s.source);
 }
 
 /** Adds the task to the project chosen in Settings → Todoist (its Inbox when none is). */

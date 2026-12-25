@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { keyLabel, shortName, type Binding } from "../keys";
-import { fuzzy } from "./CommandBar";
+import { fuzzy } from "../palette";
 import { settings } from "../settings";
 
 const PLACES: { context: Binding["context"]; title: string }[] = [

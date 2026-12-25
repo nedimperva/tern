@@ -39,14 +39,24 @@ impl std::fmt::Display for BadCertificate {
             .unwrap_or_default();
         let host = &self.host;
         match self.fault {
-            Fault::Expired => write!(f, "The certificate of {host} expired{day}. Whoever runs the server has to renew it"),
+            Fault::Expired => {
+                write!(f, "The certificate of {host} expired{day}. Whoever runs the server has to renew it")
+            }
             Fault::NotYetValid => {
-                write!(f, "The certificate of {host} is not valid yet. Check the date and time on this computer")
+                write!(
+                    f,
+                    "The certificate of {host} is not valid yet. Check the date and time on this computer"
+                )
             }
             Fault::WrongName => {
-                write!(f, "The certificate at {host} is for another server. Check the server's name in Settings")
+                write!(
+                    f,
+                    "The certificate at {host} is for another server. Check the server's name in Settings"
+                )
             }
-            Fault::Revoked => write!(f, "The certificate of {host} was revoked. Whoever runs the server has to replace it"),
+            Fault::Revoked => {
+                write!(f, "The certificate of {host} was revoked. Whoever runs the server has to replace it")
+            }
             Fault::Untrusted => {
                 write!(f, "The certificate of {host} is from an issuer this computer does not trust")
             }
@@ -112,7 +122,10 @@ mod tests {
 
     #[test]
     fn an_expired_certificate_says_so_and_since_when() {
-        let e = refused(CertificateError::ExpiredContext { time: at(1_798_200_000), not_after: at(1_798_100_000) });
+        let e = refused(CertificateError::ExpiredContext {
+            time: at(1_798_200_000),
+            not_after: at(1_798_100_000),
+        });
         let e = explain(e, "mail.example.com");
         let bad = bad_certificate(&e).unwrap();
         assert_eq!((bad.fault, bad.at), (Fault::Expired, Some(1_798_100_000)));
@@ -134,7 +147,8 @@ mod tests {
 
     #[test]
     fn other_errors_stay_as_they_were() {
-        let e = Error::from(std::io::Error::from(std::io::ErrorKind::ConnectionRefused)).context("Could not reach h:993");
+        let e = Error::from(std::io::Error::from(std::io::ErrorKind::ConnectionRefused))
+            .context("Could not reach h:993");
         let e = explain(e, "h");
         assert!(bad_certificate(&e).is_none() && crate::imap::connection_lost(&e));
     }

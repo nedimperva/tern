@@ -9,13 +9,13 @@ import { act, aimed, blockSender, inTrash, moveToSplit, mute, screen, senderHere
 import { respond } from "./composing";
 import { open } from "./conversation";
 import type { MenuItem } from "./menu";
-import { rowKey, withGroups } from "./rows";
+import { keyOf, withGroups } from "./rows";
 import { choose, messages, palette, role, searching, selection, setFocus, setRuleFor, rows } from "./state";
 
 /** Opens the menu's rows: the selection when the row is in it, else the row alone. */
 export function aimAt(row: ThreadRow) {
-  const chosen = selection().has(rowKey(row));
-  setAimed(chosen ? rows().filter((r) => selection().has(rowKey(r))) : [row]);
+  const chosen = selection().has(keyOf(row));
+  setAimed(chosen ? rows().filter((r) => selection().has(keyOf(r))) : [row]);
   if (!chosen) setFocus(rows().indexOf(row));
 }
 

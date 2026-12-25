@@ -5,7 +5,7 @@ import { createSignal } from "solid-js";
 import type { ThreadRow } from "../api";
 import { ROLE_NAMES } from "../components/Rail";
 import { act, label, shelve } from "./actions";
-import { rowKey } from "./rows";
+import { keyOf } from "./rows";
 import { docked, folders, rail, role, rows, selection, setRail, setSnoozing } from "./state";
 import { panes } from "./panes";
 
@@ -70,7 +70,7 @@ export function startDrag(e: MouseEvent, row: ThreadRow) {
       // The folders have to be in sight: the sidebar slides over the list when it is closed or folded to icons.
       if ((!docked() || panes().icons) && !rail()) (slid = true), setRail(true);
     }
-    const hit = selection().has(rowKey(row)) ? rows().filter((r) => selection().has(rowKey(r))) : [row];
+    const hit = selection().has(keyOf(row)) ? rows().filter((r) => selection().has(keyOf(r))) : [row];
     const over = at(ev.clientX, ev.clientY);
     const drop = over === null ? "" : dropOn(over, hit);
     setDrag({ rows: hit, x: ev.clientX, y: ev.clientY, over, says: typeof drop === "string" ? drop : drop.says, ok: typeof drop !== "string" });

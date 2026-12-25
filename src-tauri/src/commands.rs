@@ -16,7 +16,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-
 use crate::{start_account, AppState, UNDO_SECONDS};
 
 type Reply<T> = Result<T, String>;
@@ -296,7 +295,13 @@ pub async fn message_rows(state: State<'_, AppState>, ids: Vec<i64>) -> Reply<Ve
     state.store.message_rows(&ids).map_err(text)
 }
 
-/// How many messages a search finds in all, for the count over results longer than a page (idea 107).
+/// The conversations of these messages as list rows, each led by the message given.
+#[tauri::command]
+pub async fn conversations_of(state: State<'_, AppState>, ids: Vec<i64>) -> Reply<Vec<ThreadRow>> {
+    state.store.conversations_of(&ids).map_err(text)
+}
+
+/// How many conversations a search finds in all, for the count over results longer than a page (idea 107).
 #[tauri::command]
 pub async fn search_count(state: State<'_, AppState>, query: String) -> Reply<i64> {
     state.store.search_count(&query).map_err(text)

@@ -78,9 +78,11 @@ fn conversations(conn: &Connection, latests: Vec<MessageRow>) -> Result<Vec<Thre
         snoozed_until: Option<i64>,
     }
     let mut sums: HashMap<(i64, String), Sums> = HashMap::new();
+    let listed: HashSet<i64> = latests.iter().map(|m| m.id).collect();
+    let mut sent: HashMap<i64, String> = HashMap::new();
     let mut messages = conn.prepare_cached(&format!(
         "SELECT m.account_id, m.thread_id, m.id, m.message_id, m.seen, m.flagged, m.from_name, m.from_addr,
-                {MINE_M}
+                {MINE_M}, m.to_addrs
          FROM messages m JOIN accounts a ON a.id = m.account_id
          WHERE (m.account_id, m.thread_id) IN {page}
          ORDER BY m.account_id, m.thread_id, m.date, m.id"
@@ -102,6 +104,9 @@ fn conversations(conn: &Connection, latests: Vec<MessageRow>) -> Result<Vec<Thre
         s.unread += i64::from(!r.get::<_, bool>(4)?);
         s.flagged |= r.get::<_, bool>(5)?;
         let (name, addr, mine): (String, String, bool) = (r.get(6)?, r.get(7)?, r.get(8)?);
+        if mine && listed.contains(&r.get(2)?) {
+            sent.insert(r.get(2)?, r.get(9)?);
+        }
         let who = if mine {
             "me".to_string()
         } else if name.is_empty() {
@@ -136,16 +141,37 @@ fn conversations(conn: &Connection, latests: Vec<MessageRow>) -> Result<Vec<Thre
             s.snoozed_until = Some(r.get(2)?);
         }
     }
+    let mut to: HashMap<i64, Vec<String>> = HashMap::new();
+    if !sent.is_empty() {
+        let mut own: HashMap<i64, Vec<String>> = HashMap::new();
+        let mut names = conn.prepare_cached("SELECT name FROM contacts WHERE email = ?1 AND name <> ''")?;
+        for m in &latests {
+            let Some(addrs) = sent.remove(&m.id) else { continue };
+            if !own.contains_key(&m.account_id) {
+                own.insert(m.account_id, own_addresses(conn, m.account_id)?);
+            }
+            let mut people = Vec::new();
+            for email in addrs.split(',').map(str::trim).filter(|a| !a.is_empty()) {
+                if !own[&m.account_id].contains(&email.to_lowercase()) {
+                    let name: Option<String> = names.query_row([email], |r| r.get(0)).optional()?;
+                    people.push(name.unwrap_or_else(|| email.to_string()));
+                }
+            }
+            to.insert(m.id, people);
+        }
+    }
     Ok(latests
         .into_iter()
         .map(|latest| {
             let key = (latest.account_id, latest.thread_id.clone());
-            let labels = labels.remove(&key).unwrap_or_default();
-            let (count, unread, flagged, participants, snoozed_until) = match sums.remove(&key) {
-                Some(s) => (s.ids.len() as i64, s.unread, s.flagged, s.participants, s.snoozed_until),
+            // Copied, not taken: a search can hold several mails of one conversation.
+            let labels = labels.get(&key).cloned().unwrap_or_default();
+            let (count, unread, flagged, participants, snoozed_until) = match sums.get(&key) {
+                Some(s) => (s.ids.len() as i64, s.unread, s.flagged, s.participants.clone(), s.snoozed_until),
                 None => (1, i64::from(!latest.seen), latest.flagged, Vec::new(), None),
             };
             ThreadRow {
+                sent_to: to.remove(&latest.id).unwrap_or_default(),
                 latest,
                 count,
                 unread,

@@ -339,6 +339,7 @@ fn main() {
             commands::search,
             commands::search_best,
             commands::search_count,
+            commands::conversations_of,
             commands::message_rows,
             commands::search_server,
             commands::apply,

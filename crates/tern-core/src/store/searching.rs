@@ -93,13 +93,13 @@ impl Store {
         let hits = format!(
             "WITH hits AS MATERIALIZED (
                  SELECT m.id, m.account_id, m.message_id, m.folder_id, m.from_name, lower(m.from_addr) AS addr,
-                        COALESCE(m.message_id, '#' || m.id) AS copy, m.date
+                        m.account_id || ':' || m.thread_id AS thread, m.date
                  FROM messages_fts JOIN messages m ON m.id = messages_fts.rowid WHERE {conditions})"
         );
         let person: Option<SearchPerson> = conn
             .prepare(&format!(
                 // A bare from_name beside max(date) is the newest mail's: the name they go by now.
-                "{hits} SELECT h.from_name, h.addr, count(DISTINCT h.copy) AS n, max(h.date) FROM hits h
+                "{hits} SELECT h.from_name, h.addr, count(DISTINCT h.thread) AS n, max(h.date) FROM hits h
                  WHERE h.addr <> '' AND h.addr NOT IN (SELECT lower(email) FROM accounts)
                  GROUP BY h.addr HAVING n > 1 ORDER BY n DESC, max(h.date) DESC LIMIT 1"
             ))?
@@ -109,10 +109,10 @@ impl Store {
             .optional()?;
         let label: Option<SearchLabel> = conn
             .prepare(&format!(
-                "{hits} SELECT f.name, count(DISTINCT h.copy) AS n FROM (
-                     SELECT copy, folder_id FROM hits
+                "{hits} SELECT f.name, count(DISTINCT h.thread) AS n FROM (
+                     SELECT thread, folder_id FROM hits
                      UNION ALL
-                     SELECT h.copy, l.folder_id FROM hits h JOIN message_labels l ON l.message_id = h.message_id
+                     SELECT h.thread, l.folder_id FROM hits h JOIN message_labels l ON l.message_id = h.message_id
                  ) h JOIN folders f ON f.id = h.folder_id
                  WHERE f.role IN ('label', 'other') GROUP BY lower(f.name) HAVING n > 1 ORDER BY n DESC LIMIT 1"
             ))?
