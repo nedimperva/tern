@@ -5,10 +5,9 @@ import { batch, createSignal } from "solid-js";
 import { api, moves, type Action, type Applied, type Folder, type MessageRow, type ThreadRow } from "../api";
 import { leave, pop, type Way } from "../motion";
 import { ROLE_NAMES } from "../components/Rail";
-import { until } from "../components/ConversationRow";
 import { countCleared } from "../zero";
-import { rowKey } from "./rows";
-import { open } from "./conversation";
+import { keyOf } from "./rows";
+import { close, fromScreen, open } from "./conversation";
 import { unsubscribeTarget } from "../unsubscribe";
 import { fromLink } from "./composing";
 import { go, load, refresh } from "./list";
@@ -35,9 +34,10 @@ import {
 } from "./state";
 import { showToast } from "./toast";
 import { remember } from "./recent";
+import { until } from "../times";
 
 const DONE: Record<Exclude<Action, object>, string> = {
-  archive: "Archived",
+  archive: "Done",
   trash: "Moved to Trash",
   junk: "Marked as spam",
   inbox: "Moved to Inbox",
@@ -72,7 +72,7 @@ export function targets(): ThreadRow[] {
   const pointed = aimed();
   if (pointed) return pointed;
   const chosen = selection();
-  if (chosen.size) return rows().filter((r) => chosen.has(rowKey(r)));
+  if (chosen.size) return rows().filter((r) => chosen.has(keyOf(r)));
   const one = openRow() ?? current();
   return one ? [one] : [];
 }
@@ -81,18 +81,20 @@ export function targets(): ThreadRow[] {
  * leave the way they went (motion.ts). */
 function dropRows(hit: ThreadRow[], way: Way = "fade") {
   leave(hit, way);
-  const keys = new Set(hit.map(rowKey));
-  const first = rows().findIndex((r) => keys.has(rowKey(r)));
-  const left = rows().filter((r) => !keys.has(rowKey(r)));
-  const wasOpen = openRow() && keys.has(rowKey(openRow()!));
+  const keys = new Set(hit.map(keyOf));
+  const first = rows().findIndex((r) => keys.has(keyOf(r)));
+  const left = rows().filter((r) => !keys.has(keyOf(r)));
+  const wasOpen = openRow() && keys.has(keyOf(openRow()!));
   const next = Math.min(first < 0 ? focus() : first, Math.max(0, left.length - 1));
   batch(() => {
     setRows(left);
     setFocus(next);
     setSelection(new Set<string>());
   });
+  // Opened from Coming up, Files and the like: finished, it goes back there, not on to the next in the list.
+  if (wasOpen && fromScreen()) close();
   // The open mail leaves the way its row did, and the next one fades in after it (idea 83).
-  if (wasOpen) void open(left[next], undefined, way === "right" ? "gone-right" : way === "left" ? "gone-left" : way === "up" ? "gone-up" : "switch");
+  else if (wasOpen) void open(left[next], undefined, way === "right" ? "gone-right" : way === "left" ? "gone-left" : way === "up" ? "gone-up" : "switch");
 }
 
 // What snoozing from the one-at-a-time run does once a time is picked: that card leaves the run.
@@ -201,11 +203,19 @@ export async function splitSenders(ids: number[], names: string[], other: boolea
   });
 }
 
+/** The folders a found conversation is moved out of: where its matches are, but not the person's own copies in Sent
+ * while there is another. */
+function foundIn(r: ThreadRow): number[] {
+  const all = [r.folderId, ...(r.folders ?? [])];
+  const others = all.filter((id) => folders().find((f) => f.id === id)?.role !== "sent");
+  return others.length ? others : all;
+}
+
 /** Shows the change at once, then tells the engine. Every action can be undone for five seconds. */
 /** Returns the undo token, empty if nothing was done. */
 export async function act(action: Action, hit = targets(), announce = true): Promise<number[]> {
   if (!hit.length) return [];
-  const keys = new Set(hit.map(rowKey));
+  const keys = new Set(hit.map(keyOf));
   const permanent = action === "trash" && ((!searching() && inTrash()) || hit.every(isTrashRow));
   if (moves(action)) {
     dropRows(hit, action === "archive" ? "right" : action === "trash" || action === "junk" ? "left" : "fade");
@@ -218,7 +228,7 @@ export async function act(action: Action, hit = targets(), announce = true): Pro
         : action === "markUnread"
           ? { ...r, unread: Math.max(1, r.unread), seen: false }
           : { ...r, flagged: action === "star" };
-    setRows(rows().map((r) => (keys.has(rowKey(r)) ? patch(r) : r)));
+    setRows(rows().map((r) => (keys.has(keyOf(r)) ? patch(r) : r)));
     if (action === "star") pop(hit);
   }
   try {
@@ -226,15 +236,16 @@ export async function act(action: Action, hit = targets(), announce = true): Pro
     let drafts: number[] = [];
     const take = (applied: Applied) => ((token = token.concat(applied.token)), (drafts = drafts.concat(applied.drafts)));
     if (searching()) {
-      // Search spans folders: batch hits by folder so bulk actions queue one outbox op per folder instead of one
+      // Done takes a conversation out of the inbox, whichever of its mails the words are in.
+      if (action === "archive") take(await api.applyConversations(hit.map((r) => r.id), action, { role: "inbox" }));
+      // Else search spans folders: batch hits by folder so bulk actions queue one outbox op per folder instead of one
       // per row (and avoid firing dozens of sequential reloads/moves).
-      const byFolder = new Map<number, number[]>();
-      for (const r of hit) {
-        const ids = byFolder.get(r.folderId) ?? [];
-        ids.push(r.id);
-        byFolder.set(r.folderId, ids);
+      if (!token.length) {
+        const byFolder = new Map<number, number[]>();
+        for (const r of hit)
+          for (const folder of moves(action) ? foundIn(r) : [r.folderId]) byFolder.set(folder, [...(byFolder.get(folder) ?? []), r.id]);
+        for (const [folder, ids] of byFolder) take(await api.applyConversations(ids, action, { folder }));
       }
-      for (const [folder, ids] of byFolder) take(await api.applyConversations(ids, action, { folder }));
     } else {
       take(await api.applyConversations(hit.map((r) => r.id), action, target()));
     }
@@ -302,12 +313,12 @@ export async function label(hit: ThreadRow[], f: Folder, add: boolean) {
   setLabeling(null);
   // Only the conversations of the label's account; the picker shows one account's labels.
   const mine = hit.filter((r) => r.accountId === f.accountId);
-  const keys = new Set(mine.map(rowKey));
+  const keys = new Set(mine.map(keyOf));
   const patch = (r: ThreadRow) => {
     const now = (r.labels ?? []).filter((l) => l !== f.name);
     return { ...r, labels: add ? [...now, f.name].sort() : now };
   };
-  setRows(rows().map((r) => (keys.has(rowKey(r)) ? patch(r) : r)));
+  setRows(rows().map((r) => (keys.has(keyOf(r)) ? patch(r) : r)));
   try {
     const applied = await api.labelConversations(mine.map((r) => r.id), f.id, add);
     const what = mine.length === 1 ? "" : ` (${mine.length} conversations)`;
@@ -421,7 +432,7 @@ export async function splitHere(at: MessageRow | undefined) {
 export async function joinSelected() {
   const hit = targets();
   if (hit.length < 2) return showToast("Select the conversations to join first (x)", []);
-  const first = current() && hit.some((r) => rowKey(r) === rowKey(current()!)) ? current()! : hit[0];
+  const first = current() && hit.some((r) => keyOf(r) === keyOf(current()!)) ? current()! : hit[0];
   try {
     const undoIt = await api.joinConversations([first.id, ...hit.filter((r) => r !== first).map((r) => r.id)]);
     setSelection(new Set<string>());

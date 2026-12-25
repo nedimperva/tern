@@ -9,13 +9,13 @@ import { act, aimed, blockSender, inTrash, moveToSplit, mute, screen, senderHere
 import { respond } from "./composing";
 import { open } from "./conversation";
 import type { MenuItem } from "./menu";
-import { rowKey, withGroups } from "./rows";
+import { keyOf, withGroups } from "./rows";
 import { choose, messages, palette, role, searching, selection, setFocus, setRuleFor, rows } from "./state";
 
 /** Opens the menu's rows: the selection when the row is in it, else the row alone. */
 export function aimAt(row: ThreadRow) {
-  const chosen = selection().has(rowKey(row));
-  setAimed(chosen ? rows().filter((r) => selection().has(rowKey(r))) : [row]);
+  const chosen = selection().has(keyOf(row));
+  setAimed(chosen ? rows().filter((r) => selection().has(keyOf(r))) : [row]);
   if (!chosen) setFocus(rows().indexOf(row));
 }
 
@@ -40,7 +40,7 @@ export function rowMenu(all: Binding[]): MenuItem[] {
   const blocks: MenuItem[] =
     one && from && domain
       ? [
-          { name: "From now on, for mail like this…", sub: "Sender", run: () => void setRuleFor(from) },
+          { name: "From now on, for mail like this…", sub: "Sender", run: () => void setRuleFor({ mail: from }) },
           { name: `Block ${from.fromName || from.fromAddr}`, sub: "Sender", run: () => void blockSender(false) },
           { name: `Block everyone at ${domain}`, sub: "Sender", run: () => void blockSender(true) },
         ]

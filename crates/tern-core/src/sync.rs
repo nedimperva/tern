@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use tokio::sync::Notify;
 
+use crate::certificate::{bad_certificate, BadCertificate};
 use crate::imap::{self, Idled, Imap, TlsImap};
 use crate::models::{Account, AccountConfig, DraftSync, Failure, FolderState, NewMessage, OutboxOp};
 use crate::secrets::{Credential, Login};
@@ -144,6 +145,9 @@ pub enum SyncState {
     Idle,
     /// The server cannot be reached; trying again with backoff.
     Offline,
+    /// The server is there, but its certificate was refused (expired, for another name…). Tried again as when offline;
+    /// what is wrong with it comes along with the state.
+    Certificate,
     /// The server refused the password, or Google no longer accepts the sign-in. Tried again only every
     /// `AUTH_RETRY` or when woken (window focus), so a wrong password does not lock the account.
     AuthFailed,
@@ -168,7 +172,7 @@ pub async fn run_account(
     wake: Arc<Notify>,
     mut paused: tokio::sync::watch::Receiver<bool>,
     on_change: Arc<dyn Fn() + Send + Sync>,
-    on_state: Arc<dyn Fn(SyncState) + Send + Sync>,
+    on_state: Arc<dyn Fn(SyncState, Option<BadCertificate>) + Send + Sync>,
 ) {
     let mut resumed = watch_clock();
     let watcher = tokio::spawn(watch_inbox(
@@ -181,12 +185,13 @@ pub async fn run_account(
     let mut session: Option<Session> = None;
     let mut schedule = Schedule::default();
     let mut failures: u32 = 0;
-    let mut last: Option<SyncState> = None;
-    let mut report = |state: SyncState| {
-        if last != Some(state) {
-            last = Some(state);
+    let mut last: Option<(SyncState, Option<BadCertificate>)> = None;
+    let mut report = |state: SyncState, bad: Option<BadCertificate>| {
+        let now = Some((state, bad));
+        if last != now {
             log::debug!("account {}: {state:?}", account.id);
-            on_state(state);
+            last = now;
+            on_state(state, last.as_ref().and_then(|(_, bad)| bad.clone()));
         }
     };
     loop {
@@ -203,7 +208,7 @@ pub async fn run_account(
             if let Some(s) = session.take() {
                 let _ = within(s.logout()).await;
             }
-            report(SyncState::Paused);
+            report(SyncState::Paused, None);
             // Paused means paused: neither a wake nor the network coming back starts a pass, only resuming.
             if paused.wait_for(|p| !*p).await.is_err() {
                 watcher.abort();
@@ -224,12 +229,12 @@ pub async fn run_account(
         let result = async {
             if session.is_none() {
                 if !quiet {
-                    report(SyncState::Connecting);
+                    report(SyncState::Connecting, None);
                 }
                 session = Some(open(&store, &account, &login, &*on_change).await?);
                 connected = true;
             }
-            report(SyncState::Syncing);
+            report(SyncState::Syncing, None);
             // The name on sent mail can change in settings while this runs: each pass reads it again.
             let current = store.account(account.id)?.unwrap_or_else(|| account.clone());
             pass(&store, &current, &login, &mut session, &mut schedule, &*on_change).await
@@ -239,7 +244,7 @@ pub async fn run_account(
             Ok(more) => {
                 failures = 0;
                 // Still syncing while a backfill has more to fetch, so the window keeps showing its progress.
-                report(if more { SyncState::Syncing } else { SyncState::Idle });
+                report(if more { SyncState::Syncing } else { SyncState::Idle }, None);
                 match store.next_due(account.id) {
                     _ if more => Duration::ZERO,
                     Ok(Some(due)) => Duration::from_secs((due - now()).max(0) as u64).min(POLL),
@@ -251,13 +256,16 @@ pub async fn run_account(
                 session = None;
                 failures += 1;
                 if imap::sign_in_refused(&e) || oauth::is_revoked(&e) {
-                    report(SyncState::AuthFailed);
+                    report(SyncState::AuthFailed, None);
                     AUTH_RETRY
+                } else if let Some(bad) = bad_certificate(&e) {
+                    report(SyncState::Certificate, Some(bad.clone()));
+                    backoff(failures)
                 } else {
                     // A server that answered and then refused one command is not offline; the pass is tried
                     // again on a fresh connection all the same.
                     let reachable = connected && !connection_broke(&e);
-                    report(if reachable { SyncState::Idle } else { SyncState::Offline });
+                    report(if reachable { SyncState::Idle } else { SyncState::Offline }, None);
                     backoff(failures)
                 }
             }
@@ -1626,7 +1634,7 @@ mod tests {
             wake.clone(),
             paused,
             Arc::new(|| {}),
-            Arc::new(move |s| {
+            Arc::new(move |s, _| {
                 let _ = tx.send(s);
             }),
         ));

@@ -10,6 +10,7 @@ import { SnippetSettings } from "./settings/snippets";
 import { SignatureSettings } from "./settings/signatures";
 import { AccountPage } from "./settings/account";
 import { BackupSettings } from "./settings/backup";
+import { CalendarSettings } from "./settings/calendars";
 import { TodoistSettings } from "./settings/todoist";
 
 type Section = {
@@ -78,6 +79,15 @@ export function SettingsPage(props: {
       group: "General",
       words: "ai claude anthropic openai gpt gemini google api key summary summarize replies suggest write rewrite style voice model privacy",
       body: () => <AiSettingsPage accounts={props.accounts} onStyles={() => setSection("Writing style")} />,
+    },
+    {
+      id: "Calendars",
+      name: "Calendars",
+      lede: "What is on the calendars you pick, beside the days your mail names. Tern only reads them.",
+      icon: "calendar",
+      group: "General",
+      words: "google calendar calendars events meetings agenda schedule kalendar coming up connect",
+      body: () => <CalendarSettings />,
     },
     {
       id: "Todoist",

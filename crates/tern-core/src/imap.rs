@@ -156,8 +156,7 @@ pub async fn connect_with(
         ServerName::try_from(host.to_string()).with_context(|| format!("{host} is not a valid host name"))?;
     match security {
         Security::Tls => {
-            let tls =
-                tls_connector()?.connect(name, tcp).await.context("Could not make a secure connection")?;
+            let tls = secure(name, tcp, host).await?;
             Imap::open_with(tls, username, credential).await
         }
         Security::Starttls => {
@@ -170,10 +169,7 @@ pub async fn connect_with(
                 bail!("The server sent data before TLS started; refusing the connection");
             }
             // A server that answered NO fails here at the handshake: there is no fall back to plain text.
-            let tls = tls_connector()?
-                .connect(name, plain.stream)
-                .await
-                .context("Could not make a secure connection")?;
+            let tls = secure(name, plain.stream, host).await?;
             let mut conn = Conn { stream: tls, fragmentizer: plain.fragmentizer, mend: plain.mend };
             // Capabilities from before TLS cannot be trusted; ask again.
             let capabilities = conn.capability().await?;
@@ -189,6 +185,12 @@ pub(crate) async fn open_tcp(host: &str, port: u16) -> Result<TcpStream> {
         TcpStream::connect((host, port)).await.with_context(|| format!("Could not reach {host}:{port}"))?;
     tcp.set_nodelay(true)?;
     Ok(tcp)
+}
+
+/// The TLS handshake; a certificate that is refused says why (`certificate`).
+async fn secure(name: ServerName<'static>, tcp: TcpStream, host: &str) -> Result<TlsStream<TcpStream>> {
+    let tls = tls_connector()?.connect(name, tcp).await.context("Could not make a secure connection");
+    tls.map_err(|e| crate::certificate::explain(e, host))
 }
 
 /// rustls with the operating system's certificate checks (trust store, and revocation where the OS has it).

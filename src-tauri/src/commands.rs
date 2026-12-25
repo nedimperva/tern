@@ -16,8 +16,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-use tern_core::sync::SyncState;
-
 use crate::{start_account, AppState, UNDO_SECONDS};
 
 type Reply<T> = Result<T, String>;
@@ -297,7 +295,13 @@ pub async fn message_rows(state: State<'_, AppState>, ids: Vec<i64>) -> Reply<Ve
     state.store.message_rows(&ids).map_err(text)
 }
 
-/// How many messages a search finds in all, for the count over results longer than a page (idea 107).
+/// The conversations of these messages as list rows, each led by the message given.
+#[tauri::command]
+pub async fn conversations_of(state: State<'_, AppState>, ids: Vec<i64>) -> Reply<Vec<ThreadRow>> {
+    state.store.conversations_of(&ids).map_err(text)
+}
+
+/// How many conversations a search finds in all, for the count over results longer than a page (idea 107).
 #[tauri::command]
 pub async fn search_count(state: State<'_, AppState>, query: String) -> Reply<i64> {
     state.store.search_count(&query).map_err(text)
@@ -638,7 +642,7 @@ pub async fn check_folder(state: State<'_, AppState>, id: i64) -> Reply<()> {
 
 /// Each account's sync state as last reported; "sync-state" events follow.
 #[tauri::command]
-pub async fn sync_states(state: State<'_, AppState>) -> Reply<HashMap<i64, SyncState>> {
+pub async fn sync_states(state: State<'_, AppState>) -> Reply<HashMap<i64, crate::SyncReport>> {
     Ok(state.states.lock().unwrap().clone())
 }
 
@@ -1986,6 +1990,12 @@ pub async fn set_sender(
 #[tauri::command]
 pub async fn new_people(state: State<'_, AppState>) -> Reply<i64> {
     state.store.new_people().map_err(text)
+}
+
+/// How many conversations are snoozed and how many are on the Read later shelf.
+#[tauri::command]
+pub async fn put_away(state: State<'_, AppState>) -> Reply<(i64, i64)> {
+    state.store.put_away().map_err(text)
 }
 
 /// Every choice made about senders, for Settings → Senders.

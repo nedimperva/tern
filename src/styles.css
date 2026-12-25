@@ -89,6 +89,16 @@ button {
   padding: 6px var(--s-3);
   cursor: pointer;
 }
+/* Pressed: a little darker and smaller while the mouse is down (idea 184). `scale`, not `transform`, which some
+   buttons are placed with; a row as wide as its list only darkens. */
+button:not(:disabled):active {
+  filter: brightness(0.94);
+  scale: 0.98;
+}
+:is(.rail, .sidebar, .rows, .command-bar, .menu, .settings-page nav, .reply-end .start, .answers-list) button:not(:disabled):active,
+button.start:not(:disabled):active {
+  scale: 1;
+}
 button.primary {
   background: var(--accent);
   border-color: var(--accent);
@@ -181,74 +191,49 @@ button.primary kbd {
   min-height: 0;
   display: flex;
 }
+/* What can be done with the selection, in the list's own head, as quiet as the tabs it stands in for (idea 172). */
 .select-bar {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: var(--s-2);
-  padding: 0 var(--s-2);
-  background: var(--accent);
-  color: var(--accent-fg);
-  font-size: var(--t-sm);
+  gap: 2px;
   white-space: nowrap;
 }
-.list-pane > .select-bar {
-  flex: none;
-  height: 44px;
-}
 .select-bar strong {
-  font-size: var(--t-md);
+  margin: 0 var(--s-4) 0 var(--s-1);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
-.select-bar .from {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  opacity: 0.8;
-}
-.select-bar .vsep {
-  flex: none;
-  width: 1px;
-  height: 18px;
-  margin: 0 var(--s-1);
-  background: color-mix(in srgb, var(--accent-fg) 35%, transparent);
-}
-.select-bar .icon-button {
-  color: inherit;
-}
-.select-bar .icon-button:hover {
-  background: color-mix(in srgb, var(--accent-fg) 16%, transparent);
-  color: inherit;
+.select-bar .spacer {
+  flex: 1;
 }
 .select-act {
   flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 var(--s-3);
-  border: 1px solid color-mix(in srgb, var(--accent-fg) 40%, transparent);
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
   border-radius: var(--r-md);
-  background: transparent;
-  color: inherit;
-  font-size: var(--t-sm);
+  background: none;
+  color: var(--fg-1);
 }
 .select-act:hover {
-  background: color-mix(in srgb, var(--accent-fg) 14%, transparent);
+  background: var(--bg-2);
+  color: var(--fg-0);
 }
 .select-act.main {
-  border-color: var(--accent-fg);
-  background: var(--accent-fg);
-  color: var(--accent);
-  font-weight: 600;
+  margin-right: 6px;
+  padding: 0 var(--s-3);
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 500;
 }
-.select-act kbd {
-  margin: 0;
-  border-color: currentColor;
-  background: none;
-  color: inherit;
-  opacity: 0.7;
+.select-act.main:hover {
+  background: var(--accent);
+  filter: brightness(1.08);
+}
+.app.split .select-bar strong {
+  margin-right: var(--s-2);
 }
 .icon-button {
   display: grid;
@@ -379,6 +364,13 @@ button.primary kbd {
 /* The header's parts in one element for the DOM's sake; for layout they are the row's own children. */
 .list-head {
   display: contents;
+}
+.list-header h2 .count {
+  margin-left: var(--s-2);
+  color: var(--fg-2);
+  font-size: var(--t-sm);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 .list-header h2 {
   font-size: var(--t-lg);
@@ -687,11 +679,9 @@ button.primary kbd {
   display: flex;
   align-items: center;
   gap: 2px;
+  /* Beside a mail they take a second line rather than be cut (idea 170). */
+  flex-wrap: wrap;
   margin-left: -8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
 }
 .search-chips button {
   flex: none;
@@ -1201,7 +1191,7 @@ button.primary kbd {
   color: var(--fg-0);
   font-weight: 600;
 }
-.splits button:not(.people) > svg {
+.splits button > svg {
   display: none;
 }
 .splits .count {
@@ -1223,40 +1213,16 @@ button.primary kbd {
   }
 }
 /* Beside a conversation the list's column is 340 px: the unread counts go, so every tab's name fits (Starred was cut
-   to "Starre"). New people keeps its count, which is all it shows. */
+   to "Starre"). New people keeps its count, as it has no name there. */
 .app.split .splits button:not(.people) .count{
   display: none;
 }
-/* New people: no name, just the icon and how many wait, in the tabs' own quiet grey with a small dot. It is a tab
-   only while the sidebar is closed; open, the sidebar says it. */
-.splits button.people {
-  position: relative;
-  gap: 4px;
-  color: var(--fg-2);
-}
-.splits button.people .name {
+/* New people is a word like the others (idea 174); beside a mail there is only room for its icon and how many wait. */
+.app.split .splits button.people:not(.active) .name {
   display: none;
 }
-.splits button.people .count {
-  color: inherit;
-  font-weight: 500;
-}
-.splits button.people::after {
-  content: "";
-  position: absolute;
-  top: 9px;
-  left: 12px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 2px var(--bg-0);
-}
-.splits button.people.active::after {
-  display: none;
-}
-.splits button.people:hover {
-  color: var(--fg-0);
+.app.split .splits button.people:not(.active) > svg {
+  display: block;
 }
 
 /* MARK: Conversation rows (§4.1) */
@@ -1279,17 +1245,22 @@ button.primary kbd {
   background: var(--bg-2);
 }
 .crow.selected {
-  background: var(--accent-soft);
+  background: var(--bg-3);
 }
 .crow.focused {
   background: var(--bg-3);
 }
-/* Focused and selected: a deeper tint of the selection, so the row still says it is in it. */
+/* Focused and selected: a ring, as the selection has the focus's own colour (idea 172). */
 .crow.focused.selected {
-  background: color-mix(in srgb, var(--accent) 20%, var(--bg-0));
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
 }
 .crow.selected .mark {
-  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+.crow.selected .mark svg {
+  color: var(--accent);
+  stroke-width: 3;
 }
 /* Two lines: who and when on top, the subject under them. */
 .crow.two {
@@ -1600,6 +1571,52 @@ button.primary kbd {
   background: var(--bg-3);
   color: var(--fg-0);
 }
+/* Sent: it still waits for an answer, as the Waiting screen says (idea 173). */
+.crow .unanswered {
+  flex: none;
+  color: var(--fg-2);
+  font-size: var(--t-sm);
+}
+/* New people: their three answers as words on the row (idea 174). */
+.crow .row-screen {
+  flex: none;
+  display: flex;
+  gap: 2px;
+}
+.crow .row-screen button {
+  height: 26px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--fg-2);
+}
+.crow:hover .row-screen button,
+.crow.focused .row-screen button {
+  color: var(--fg-1);
+}
+.crow:hover .row-screen button:first-child,
+.crow.focused .row-screen button:first-child {
+  color: var(--accent);
+  font-weight: 500;
+}
+.crow .row-screen button:hover {
+  background: var(--bg-2);
+  color: var(--fg-0);
+}
+.crow.focused .row-screen button:hover {
+  background: var(--bg-0);
+}
+/* One quiet sentence under the last row. */
+.rows-foot {
+  margin: 0;
+  padding: var(--s-3) var(--s-5) var(--s-5) 40px;
+  color: var(--fg-2);
+  font-size: var(--t-sm);
+}
+.app.split .rows-foot {
+  padding-left: 36px;
+}
 @media (hover: hover) {
   .crow:hover .row-quick {
     display: flex;
@@ -1762,15 +1779,16 @@ button.primary kbd {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: var(--s-2);
+  gap: var(--s-3);
 }
 .sync-problems li {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--s-2);
 }
 .sync-problems .dot {
   background: var(--warn);
+  transform: translateY(-1px);
 }
 .sync-problems .what {
   flex: 1;
@@ -1781,20 +1799,23 @@ button.primary kbd {
 .sync-problems small {
   display: block;
   color: var(--fg-2);
-  font-size: var(--t-xs);
+  font-size: inherit;
 }
-.sync-problems .mini {
-  flex: none;
-  height: 24px;
-  padding: 0 var(--s-2);
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  background: var(--bg-0);
+/* What puts it right, as words under it; the likeliest leads in the accent (idea 180). */
+.sync-problems .fixes {
+  display: flex;
+  gap: var(--s-4);
+  margin-top: 6px;
+}
+.sync-problems .fixes .link {
   color: var(--fg-1);
-  font-size: var(--t-xs);
+  text-decoration: none;
 }
-.sync-problems .mini:hover {
-  background: var(--bg-2);
+.sync-problems .fixes .link:first-child {
+  color: var(--accent);
+}
+.sync-problems .fixes .link:hover {
+  color: var(--fg-0);
 }
 .sync-export {
   display: flex;
@@ -1824,19 +1845,23 @@ button.primary kbd {
   border-top: 1px solid var(--line);
 }
 .sync-actions button {
-  flex: 1;
-  height: 30px;
-  border: 1px solid var(--line);
+  height: 28px;
+  padding: 0 var(--s-2);
+  border: 0;
   border-radius: var(--r-md);
-  background: var(--bg-0);
+  background: none;
   color: var(--fg-1);
   font-size: var(--t-sm);
 }
-.sync-actions button:hover {
+.sync-actions button:first-child:not(.primary) {
+  margin-left: calc(var(--s-2) * -1);
+}
+.sync-actions button:hover:not(:disabled) {
   background: var(--bg-2);
+  color: var(--fg-0);
 }
 .sync-actions .primary {
-  border-color: var(--accent);
+  padding: 0 var(--s-3);
   background: var(--accent);
   color: var(--accent-fg);
   font-weight: 600;
@@ -1845,15 +1870,16 @@ button.primary kbd {
   background: var(--accent);
   filter: brightness(1.1);
 }
-.sync-actions .primary:disabled {
+.sync-actions button:disabled {
   opacity: 0.5;
 }
 
-/* The latest change and its Undo, floating at the foot of the window instead of in a strip. */
+/* The latest change and its Undo, floating at the foot of the window instead of in a strip; with a mail open, in the
+   middle of it and clear of its reply bar (idea 177, placed by Toast.tsx). */
 .float-pills {
   position: fixed;
-  left: 50%;
-  bottom: var(--s-4);
+  left: var(--pill-x, 50%);
+  bottom: var(--pill-y, var(--s-4));
   transform: translateX(-50%);
   z-index: 30;
   pointer-events: none;
@@ -2576,6 +2602,7 @@ button.primary kbd {
   font-weight: 500;
 }
 .sync-state.offline,
+.sync-state.certificate,
 .sync-state.auth-failed {
   color: var(--danger);
 }
@@ -3050,6 +3077,11 @@ span.tool {
   place-items: center;
   width: 28px;
   color: var(--fg-2);
+}
+/* Two things at once: amber, as in Coming up. */
+.brief-row .tag.clash svg,
+.details .fact.clash svg {
+  color: var(--warn);
 }
 .brief-row .text {
   flex: 1;
@@ -3710,17 +3742,29 @@ button.fold {
 .command-bar li.active {
   background: var(--bg-3);
 }
-/* A group's name: small capitals on the left, like the headings everywhere else (idea 99). Its own class: the
-   settings' .group (a panel with a rule under it) once drew it centred over a line. */
+/* A group's name, as quiet as every other heading (idea 168). Its own class: the settings' .group (a panel with a
+   rule under it) once drew it centred over a line. */
 .command-bar li.cmd-group {
-  height: 28px;
-  padding-top: var(--s-2);
+  height: 30px;
+  padding-bottom: 4px;
   align-items: flex-end;
-  font-size: var(--t-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: var(--t-sm);
   color: var(--fg-2);
+}
+.command-bar .cmd-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.command-bar .cmd-detail {
+  margin-left: var(--s-2);
+  color: var(--fg-2);
+}
+.command-bar .caps {
+  flex: none;
+  margin-left: var(--s-3);
 }
 .command-bar ul.more {
   -webkit-mask-image: linear-gradient(#000 calc(100% - 40px), transparent);
@@ -3831,7 +3875,10 @@ button.fold {
   width: 4px;
   height: 4px;
   border-radius: 50%;
-  background: var(--warn);
+  background: var(--fg-2);
+}
+.snooze .cal-grid button.taken.end::after {
+  background: currentColor;
 }
 .snooze .cal-grid button.taken::after {
   content: "";
@@ -3851,6 +3898,14 @@ button.fold {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+}
+/* Two lines kept free, so the month does not jump as the mouse passes over it. */
+.cal-day {
+  min-height: 34px;
+  margin: 6px 0 0;
+  font-size: var(--t-sm);
+  line-height: 17px;
+  color: var(--fg-2);
 }
 .cal-key .named {
   width: 12px;
@@ -3915,6 +3970,10 @@ button.fold {
   padding: var(--s-3) var(--s-4) var(--s-4);
   columns: 2 260px;
   column-gap: var(--s-5);
+}
+.sheet-body.more {
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 48px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 48px), transparent);
 }
 .keys-sheet section {
   break-inside: avoid;
@@ -7069,6 +7128,18 @@ button.link.danger {
   border-top: 1px solid var(--line);
   color: var(--fg-2);
 }
+/* What the count above leaves out, said once. */
+.tide-rest {
+  margin: 0;
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--line);
+  color: var(--fg-2);
+  font-size: var(--t-sm);
+}
+.tide-more + .tide-rest {
+  padding-top: 0;
+  border-top: 0;
+}
 .tide-more {
   align-self: flex-start;
   padding: var(--s-3) 0;
@@ -7763,6 +7834,18 @@ button.link.danger {
 }
 .companion .person-do .dropdown:only-child {
   margin-left: -6px;
+}
+/* A rule that sorts this sender's mail, with the way to change it (idea 160). */
+.companion .sender-rule {
+  margin: 0;
+  color: var(--fg-1);
+  line-height: 1.5;
+}
+.companion .pledge + .person-do {
+  margin-top: var(--s-2);
+}
+.companion .pledge.plain .text:hover {
+  text-decoration: none;
 }
 /* What helps decide about someone waiting: a dot each, green for what speaks for them, amber for what doesn't. */
 .companion .signs {
@@ -9606,6 +9689,22 @@ button.link.danger {
   padding-right: 28px;
 }
 
+/* The label picker is the palette's sister (idea 171): its size, its ground, and a foot of its own. */
+.command-bar.labels .head {
+  padding-left: var(--s-2);
+}
+.command-bar.labels .context {
+  background: none;
+  color: var(--fg-1);
+  font-size: var(--t-lg);
+}
+.command-bar .foot {
+  margin: 0;
+  padding: var(--s-3) var(--s-4);
+  border-top: 1px solid var(--line);
+  color: var(--fg-2);
+  font-size: var(--t-sm);
+}
 /* A nested label's parent that is not a label itself: a heading in the picker, not a choice. */
 .command-bar li.label-head {
   pointer-events: none;
@@ -10153,7 +10252,11 @@ button.link.danger {
   font-variant-numeric: tabular-nums;
 }
 .settings-content .list-row.sender-row {
-  grid-template-columns: 32px minmax(0, 1fr) 120px auto 32px;
+  grid-template-columns: 32px minmax(0, 1fr) 28px 120px auto;
+}
+/* In the middle of the row, not at its top (idea 187). */
+.settings-content .list-row .segmented {
+  align-self: center;
 }
 .sender-row .avatar {
   width: 32px;
@@ -10233,6 +10336,38 @@ button.link.danger {
   margin-top: 3px;
   border: 1.5px solid var(--danger);
   border-radius: 50%;
+}
+
+/* Calendars: a day with what a mail names between what is on the calendars. */
+.calendar-preview > div {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 32px;
+}
+.calendar-preview .time {
+  flex: none;
+  width: 58px;
+  color: var(--fg-2);
+  font-size: var(--t-sm);
+}
+.calendar-preview svg {
+  flex: none;
+  color: var(--fg-2);
+}
+.calendar-preview .small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings-card > .setting.calendar {
+  min-height: 48px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.setting.calendar .calendar-dot {
+  margin: 0 10px 0 0;
 }
 
 /* Backup: what goes in. */
@@ -10319,12 +10454,6 @@ button.fold.said {
   line-height: 24px;
   font-family: var(--font);
   color: var(--fg-1);
-}
-.search-note .coverage {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .search-note .server-link {
   display: inline-flex;
@@ -10614,6 +10743,10 @@ fieldset.list-filters {
 .app.app.on-screen > :not(.tool-screen) {
   display: none;
 }
+/* A screen kept behind the mail opened from it stays as it was, for Esc to come back to (idea 156). */
+.app.app:not(.on-screen) > .tool-screen {
+  display: none;
+}
 .tool-screen {
   grid-column: 1 / -1;
   overflow: hidden;
@@ -10632,6 +10765,10 @@ fieldset.list-filters {
   height: var(--head-h);
   /* The rightmost head: room for the window's buttons (Windows). */
   padding: 0 calc(var(--s-4) + var(--window-buttons-w)) 0 var(--s-2);
+}
+/* With the sidebar beside it there is no button in front: the name starts where the rows' words do. */
+.screen-head.bare {
+  padding-left: 40px;
 }
 .screen-head h1 {
   margin: 0;
@@ -10983,6 +11120,10 @@ button.word:hover {
   color: var(--fg-2);
   text-align: center;
 }
+/* The list and what is picked in it, side by side (Waiting, Paper trail). */
+.screen-body > aside {
+  overflow-y: auto;
+}
 .screen-list h3.day {
   position: sticky;
   top: 0;
@@ -11256,14 +11397,16 @@ button.word:hover {
   padding: 0 var(--s-4);
 }
 .ledger-head {
-  /* The rows' scrollbar takes 10 px beside them. */
-  margin-right: calc(var(--s-5) + 10px);
-  flex: none;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--bg-0);
   height: 28px;
   color: var(--fg-2);
   font-size: var(--t-sm);
 }
 .screen-list.ledger h3.day {
+  top: 28px;
   padding: 16px 40px 6px;
   color: var(--fg-0);
 }
@@ -11352,9 +11495,125 @@ button.word:hover {
 .screen-chips .chip svg {
   flex: none;
 }
+/* Still to pay (idea 166): the one thing on a paper that asks for something. */
+.ledger-row .kind.due {
+  color: var(--warn-fg);
+}
+.paper-summary .to-pay {
+  color: var(--fg-0);
+}
+.ledger-side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* The picked paper beside the list; its reference is said there, so the list gives up that column. */
+.screen-body.beside :is(.ledger-head, .ledger-row) {
+  grid-template-columns: 64px minmax(100px, 1fr) minmax(120px, 1.5fr) 100px 90px;
+}
+.screen-body.beside :is(.ledger-head > :nth-child(5), .ledger-row .ref) {
+  display: none;
+}
+.paper-preview {
+  flex: none;
+  box-sizing: border-box;
+  width: min(440px, 40%);
+  padding: var(--s-4) var(--s-6) var(--s-5);
+  border-left: 1px solid var(--line);
+}
+.paper-preview .top {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+}
+.paper-preview .top .icon-button {
+  flex: none;
+  margin: -2px -6px 0 auto;
+}
+.paper-preview h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 27px;
+  font-weight: 600;
+  text-wrap: pretty;
+}
+.paper-preview p {
+  margin: 0;
+}
+.paper-preview .quiet {
+  margin-top: 2px;
+  color: var(--fg-2);
+  font-size: var(--t-sm);
+}
+.paper-preview dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px var(--s-5);
+  margin: 20px 0;
+}
+.paper-preview dt {
+  color: var(--fg-2);
+}
+.paper-preview dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.paper-preview dd.due {
+  color: var(--warn-fg);
+}
+.paper-preview .papers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-bottom: 20px;
+}
+.paper-preview .papers button {
+  max-width: 100%;
+}
+.paper-preview .papers span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.paper-preview .body {
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  color: var(--fg-1);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.paper-preview .acts {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-top: var(--s-5);
+}
+.paper-preview .primary {
+  height: 32px;
+  padding: 0 14px;
+  font-weight: 500;
+}
+.paper-preview .word {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg-1);
+}
 @media (max-width: 900px) {
+  .screen-body.beside {
+    flex-direction: column;
+  }
+  .paper-preview {
+    width: auto;
+    max-height: 46%;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
   .ledger-head,
-  .ledger-row {
+  .ledger-row,
+  .screen-body.beside :is(.ledger-head, .ledger-row) {
     grid-template-columns: 64px minmax(100px, 1fr) minmax(120px, 1.3fr) 96px;
   }
   .ledger-head > :nth-child(4),
@@ -11706,10 +11965,96 @@ button.word:hover {
   overflow-y: auto;
 }
 .waiting-screen .screen-list {
+  flex: 0 1 47%;
   padding: 0 var(--s-2) var(--s-5);
 }
-.waiting-screen .screen-list > * {
-  max-width: 1000px;
+/* With nothing to show beside it, the list keeps the whole screen. */
+.waiting-screen .screen-list:only-child {
+  flex: 1;
+}
+/* The conversation of the row in hand (idea 161): a line a mail, the one that asks open. */
+.asked {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 26px var(--s-6) var(--s-5);
+  border-left: 1px solid var(--line);
+}
+.asked > * {
+  max-width: 680px;
+}
+.asked .top {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-4);
+}
+.asked h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 20px;
+  line-height: 27px;
+  font-weight: 600;
+  text-wrap: pretty;
+}
+.asked .word {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-weight: 500;
+}
+.asked .quiet {
+  margin: 2px 0 var(--s-4);
+  color: var(--fg-2);
+  font-size: var(--t-sm);
+}
+.asked article + article {
+  border-top: 1px solid var(--line);
+}
+.asked .by {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.asked .by strong {
+  flex: none;
+  font-weight: 600;
+}
+.asked .by .first {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-1);
+}
+.asked .open .by .first {
+  color: var(--fg-2);
+}
+.asked .by .date {
+  flex: none;
+  color: var(--fg-2);
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+}
+.asked .body {
+  margin: 0 0 var(--s-5);
+  font-size: var(--t-rd);
+  line-height: 24px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.asked mark {
+  padding: 1px 2px;
+  border-radius: 3px;
+  background: var(--accent-soft);
+  color: var(--fg-0);
 }
 .waiting-screen h3.day {
   padding-left: 32px;
@@ -11789,6 +12134,11 @@ button.word:hover {
   margin: 0;
 }
 .wait-nudge .quiet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--s-4);
   color: var(--fg-2);
   font-size: var(--t-sm);
 }
@@ -11995,9 +12345,81 @@ button.word:hover {
 .coming-detail .acts {
   margin-top: 30px;
 }
+.coming-detail .line.clash {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  margin-top: 6px;
+}
+.line.clash .dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+.line.clash .link {
+  color: var(--fg-1);
+  text-align: left;
+}
+.coming-detail .answers {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin: 26px 0 0;
+  padding: 0;
+  border: 0;
+}
+.coming-detail .answers button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.coming-detail .answers button.primary {
+  opacity: 1;
+}
+.coming-detail .answers + .acts {
+  margin-top: 18px;
+}
+.coming-foot {
+  margin: 0;
+  padding: var(--s-4) var(--s-5) var(--s-5) 48px;
+  border-top: 1px solid var(--line);
+  color: var(--fg-2);
+  font-size: var(--t-sm);
+}
+/* An event of the person's own calendar, in that calendar's colour. */
+.calendar-dot {
+  flex: none;
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin: 0 3px;
+  border-radius: 50%;
+  background: var(--label, var(--fg-2));
+}
+.coming-detail .calendar-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.coming-detail .calendar-line + blockquote {
+  margin-top: 10px;
+  white-space: pre-wrap;
+}
 @media (max-width: 1000px) {
-  .coming-body {
+  .coming-body,
+  .waiting-screen .screen-body {
     flex-direction: column;
+  }
+  .waiting-screen .screen-list {
+    flex: 1;
+  }
+  .asked {
+    flex: none;
+    max-height: 40%;
+    border-left: 0;
+    border-top: 1px solid var(--line);
   }
   .coming-detail {
     width: auto;

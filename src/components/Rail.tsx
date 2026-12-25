@@ -4,7 +4,9 @@ import { labelColour } from "../colours";
 import { folderTree, holds, type TreeNode, unreadUnder } from "../folderTree";
 import { drag } from "../app/drag";
 import { sidebarKey } from "../app/panes";
-import { filesOpen, newPeople, paperOpen, setFilesOpen, setPaperOpen, setToolScreen, toolScreen } from "../app/state";
+import { comingCount, waitingList } from "../app/ahead";
+import { certificates, filesOpen, newPeople, paperOpen, putAway, setFilesOpen, setPaperOpen, setToolScreen, syncStates, toolScreen } from "../app/state";
+import { certificateWord } from "../certificate";
 import { settings } from "../settings";
 import { AccountAvatar } from "./AccountAvatar";
 import { Icon } from "./Icon";
@@ -62,6 +64,10 @@ const [folds, setFolds] = createSignal<Record<string, boolean>>(
     }
   })(),
 );
+const certificateOf = (id: number) => {
+  const c = syncStates()[id] === "certificate" ? certificates()[id] : null;
+  return c ? certificateWord(c) : undefined;
+};
 const isOpen = (key: string, byDefault: boolean) => folds()[key] ?? byDefault;
 const toggle = (key: string, byDefault: boolean) => {
   const next = { ...folds(), [key]: !isOpen(key, byDefault) };
@@ -140,10 +146,10 @@ export function Rail(props: {
       }),
       // Always there while the screener is on, so a person waiting is never one tab-switch from being seen.
       ...(settings.screener ? [role("new_people", "user-plus", { count: newPeople, counts: "waiting" })] : []),
-      role("snoozed", "clock", { drop: "snoozed" }),
-      role("later", "book-open", { drop: "later" }),
-      { name: "Waiting", icon: "message", active: () => toolScreen() === "waiting", open: () => (setToolScreen("waiting"), close()) },
-      { name: "Coming up", icon: "calendar", active: () => toolScreen() === "coming", open: () => (setToolScreen("coming"), close()) },
+      role("snoozed", "clock", { drop: "snoozed", count: () => putAway()[0], counts: "snoozed" }),
+      role("later", "book-open", { drop: "later", count: () => putAway()[1], counts: "to read" }),
+      { name: "Waiting", icon: "message", count: () => waitingList()?.length ?? 0, counts: "waiting for an answer", active: () => toolScreen() === "waiting", open: () => (setToolScreen("waiting"), close()) },
+      { name: "Coming up", icon: "calendar", ...comingCount(), active: () => toolScreen() === "coming", open: () => (setToolScreen("coming"), close()) },
       role("marked", "highlighter"),
       { name: "Files", icon: "paperclip", active: filesOpen, open: () => (setFilesOpen(true), close()) },
       { name: "Paper trail", icon: "file-text", active: paperOpen, open: () => (setPaperOpen(true), close()) },
@@ -274,7 +280,7 @@ export function Rail(props: {
                   <span class="name" title={account.email}>
                     {account.label || account.email}
                   </span>
-                  <Show when={SYNC_LABELS[props.syncStates[account.id]]}>
+                  <Show when={certificateOf(account.id) ?? SYNC_LABELS[props.syncStates[account.id]]}>
                     {(label) => <span class={`sync-state ${props.syncStates[account.id]}`}>{label()}</span>}
                   </Show>
                   <Show when={ctrlHeld() && !single() && at() < 9}>

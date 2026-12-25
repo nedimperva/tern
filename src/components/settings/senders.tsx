@@ -142,6 +142,11 @@ export function SendersSettings() {
                     </span>
                   </Show>
                 </span>
+                <Show when={unsubscribeTarget(s.listUnsubscribe)} fallback={<span />}>
+                  <button type="button" class="icon-button" title="Unsubscribe" aria-label={`Unsubscribe from ${s.name || s.addr}`} onClick={() => unsubscribe(s)}>
+                    <Icon name="mail-x" size={15} />
+                  </button>
+                </Show>
                 <span class="mini-meter" title={`${s.count} messages`}>
                   <span class="track">
                     <span style={{ width: `${Math.max(4, (s.count / most()) * 100)}%` }} />
@@ -157,11 +162,6 @@ export function SendersSettings() {
                   ]}
                   onChange={(v) => void split(s, v)}
                 />
-                <Show when={unsubscribeTarget(s.listUnsubscribe)} fallback={<span />}>
-                  <button type="button" class="icon-button" title="Unsubscribe" aria-label={`Unsubscribe from ${s.name || s.addr}`} onClick={() => unsubscribe(s)}>
-                    <Icon name="mail-x" size={15} />
-                  </button>
-                </Show>
               </div>
             )}
           </For>
@@ -194,7 +194,7 @@ const FILTERS: ["all" | "important" | "other" | "lists", string][] = [
 ];
 
 const GROUPS: [SenderState, string, string][] = [
-  ["blocked", "Blocked", "new mail is archived as it comes"],
+  ["blocked", "Blocked", "new mail is done as it comes"],
   ["other", "Sent to Other", "their mail goes to Other"],
   ["important", "Kept in Important", "even when it looks like a list"],
 ];

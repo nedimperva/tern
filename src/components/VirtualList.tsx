@@ -15,6 +15,8 @@ export function VirtualList<T>(props: {
   heading?: (item: T, above: T | undefined) => string | null;
   headingHeight?: number;
   resetKey?: string | number;
+  /** What stands under the last row and scrolls with it. */
+  foot?: JSX.Element;
   /** The menu key while the list itself has the focus. */
   onMenuKey?: (e: MouseEvent) => void;
   children: (item: T, index: () => number) => JSX.Element;
@@ -170,6 +172,7 @@ export function VirtualList<T>(props: {
           }}
         </For>
       </div>
+      {props.foot}
     </div>
   );
 }

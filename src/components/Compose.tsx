@@ -22,7 +22,6 @@ import { fillSnippet } from "../snippets";
 import { attachmentWords, domainOf, mentionsAttachment, outside } from "../attachmentWords";
 import { colourOf } from "../colours";
 import { aiOn, settings } from "../settings";
-import { until } from "./ConversationRow";
 import { SnoozePicker } from "./SnoozePicker";
 import type { SnippetSource } from "./Editor";
 import { Icon } from "./Icon";
@@ -34,6 +33,7 @@ import { HtmlFrame } from "./HtmlFrame";
 // The editor is a chunk of its own (ProseMirror is most of its weight); App loads it once the list is up.
 const Editor = lazy(() => import("./Editor").then((m) => ({ default: m.Editor })));
 import { RecipientField, splitAddresses, validAddress } from "./RecipientField";
+import { until } from "../times";
 
 export type ComposeInit = {
   accountId?: number;
@@ -42,6 +42,8 @@ export type ComposeInit = {
   to?: string[];
   cc?: string[];
   bcc?: string[];
+  /** Who Reply all brought in besides the one answered. */
+  added?: string[];
   subject?: string;
   body?: string;
   /** A saved draft's rich text; `body` is its plain text. */
@@ -587,6 +589,7 @@ export function Compose(props: {
 
   const sender = () => alias() ?? props.accounts.find((a) => a.id === from())?.email;
   const isOutside = (address: string) => outside(address, sender());
+  const wasAdded = (address: string) => !!props.init.added?.some((a) => a.toLowerCase() === address.toLowerCase());
   /** Outside recipients, when they are mixed with people from the sender's own organisation. */
   const outsiders = () => {
     const everyone = [...to(), ...cc(), ...bcc()];
@@ -1406,7 +1409,7 @@ export function Compose(props: {
                   value={to()}
                   onChange={(v) => (setTo(v), changed())}
                   ref={(el) => (toInput = el)}
-                  outside={isOutside}
+                  outside={isOutside} added={wasAdded}
                   after={
                     <span class="inline-top-actions">
                       <Show when={choosesFrom()}>{fromControl()}</Show>
@@ -1429,10 +1432,10 @@ export function Compose(props: {
                 />
               </div>
               <Show when={showCc()}>
-                <RecipientField label="Cc" value={cc()} onChange={(v) => (setCc(v), changed())} ref={(el) => (ccInput = el)} outside={isOutside} />
+                <RecipientField label="Cc" value={cc()} onChange={(v) => (setCc(v), changed())} ref={(el) => (ccInput = el)} outside={isOutside} added={wasAdded} />
               </Show>
               <Show when={showBcc()}>
-                <RecipientField label="Bcc" value={bcc()} onChange={(v) => (setBcc(v), changed())} ref={(el) => (bccInput = el)} outside={isOutside} />
+                <RecipientField label="Bcc" value={bcc()} onChange={(v) => (setBcc(v), changed())} ref={(el) => (bccInput = el)} outside={isOutside} added={wasAdded} />
               </Show>
               <Show when={!props.init.inReplyTo}>
                 <div class="field subject">
@@ -1475,7 +1478,7 @@ export function Compose(props: {
               value={to()}
               onChange={(v) => (setTo(v), changed())}
               ref={(el) => (toInput = el)}
-              outside={isOutside}
+              outside={isOutside} added={wasAdded}
               after={
                 <span class="cc-toggles">
                   <Show when={!showCc()}>
@@ -1492,10 +1495,10 @@ export function Compose(props: {
               }
             />
             <Show when={showCc()}>
-              <RecipientField label="Cc" value={cc()} onChange={(v) => (setCc(v), changed())} ref={(el) => (ccInput = el)} outside={isOutside} />
+              <RecipientField label="Cc" value={cc()} onChange={(v) => (setCc(v), changed())} ref={(el) => (ccInput = el)} outside={isOutside} added={wasAdded} />
             </Show>
             <Show when={showBcc()}>
-              <RecipientField label="Bcc" value={bcc()} onChange={(v) => (setBcc(v), changed())} ref={(el) => (bccInput = el)} outside={isOutside} />
+              <RecipientField label="Bcc" value={bcc()} onChange={(v) => (setBcc(v), changed())} ref={(el) => (bccInput = el)} outside={isOutside} added={wasAdded} />
             </Show>
             <div class="field subject">
               <span class="label">Subject</span>

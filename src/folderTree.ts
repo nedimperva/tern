@@ -41,3 +41,12 @@ export const unreadUnder = (n: TreeNode): number => (n.folder?.unread ?? 0) + n.
 /** Whether a node or anything under it passes `test` (the one open in the list, to keep its branch open). */
 export const holds = (n: TreeNode, test: (f: Folder) => boolean): boolean =>
   (n.folder !== null && test(n.folder)) || n.children.some((c) => holds(c, test));
+
+/** Labels by the last part of their path; two that end alike keep the whole of it, as "2026" alone says neither. */
+export function shortLabels(paths: string[]): Map<string, string> {
+  const last = (p: string) => p.split("/").filter(Boolean).pop() ?? p;
+  const unique = [...new Set(paths)];
+  const alike = new Map<string, number>();
+  for (const p of unique) alike.set(last(p).toLowerCase(), (alike.get(last(p).toLowerCase()) ?? 0) + 1);
+  return new Map(unique.map((p) => [p, alike.get(last(p).toLowerCase()) === 1 ? last(p) : p]));
+}

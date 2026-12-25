@@ -3,6 +3,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { Certificate } from "./certificate";
 import { codeAsHtml } from "./htmlSignature";
 import type { BackupData } from "./backup";
 
@@ -212,7 +213,7 @@ export type SenderVolume = {
   other: boolean;
 };
 /** Someone to write to, from the mail on this computer. */
-export type Contact = { email: string; name: string };
+export type Contact = { email: string; name: string; /** The person has written to them before. */ written?: boolean };
 export type ContactCard = { email: string; name: string; sent: number; received: number; recent: MessageRow[] };
 /** The companion's facts about a person, from this computer. */
 export type PersonFacts = {
@@ -233,6 +234,28 @@ export type PersonFacts = {
   unopened: number[];
   /** Your note on them, kept only here. */
   note: string;
+};
+/** A calendar of a Google account; `shown` once it is ticked in Settings → Calendars. */
+export type Calendar = { id: string; name: string; colour: string; shown: boolean };
+/** `readAt`: when it was last read, in seconds; `problem`: why it can't be read any more, in words, and whether signing
+ * in again helps. */
+export type CalendarAccount = { email: string; readAt: number | null; problem: string | null; signInAgain: boolean; calendars: Calendar[] };
+/** An event on a ticked calendar. An all-day one runs from midnight in UTC to the midnight after its last day. */
+export type CalendarEvent = {
+  id: string;
+  uid: string;
+  start: number;
+  end: number;
+  allDay: boolean;
+  title: string;
+  place: string;
+  link: string;
+  answer: "yes" | "maybe" | "no" | null;
+  free: boolean;
+  account: string;
+  calendar: string;
+  calendarName: string;
+  colour: string;
 };
 export type TodoistProject = { id: string; name: string; inbox: boolean };
 /** What the task box sends. */
@@ -299,13 +322,17 @@ export type ThreadRow = MessageRow & {
   group?: ThreadRow[];
   /** Found by searching the server, its text not here yet. */
   fromServer?: boolean;
-  /** Row came from search (message-level identity rather than conversation-level). */
-  searchHit?: boolean;
+  /** Who its newest message went to, when the person wrote it: Sent says "To Priya". */
+  sentTo?: string[];
+  /** Where a search's other matches in the same conversation are, for what is done to the whole of it. */
+  folders?: number[];
   /** One of the best matches, which lead a search's results. */
   best?: boolean;
 };
 /** Where an account's sync stands. */
-export type SyncState = "connecting" | "syncing" | "idle" | "offline" | "auth-failed" | "paused";
+export type SyncState = "connecting" | "syncing" | "idle" | "offline" | "certificate" | "auth-failed" | "paused";
+/** That, with the server's certificate when it was refused ("certificate"). */
+export type SyncReport = { state: SyncState; certificate: Certificate | null };
 /** "junk" marks spam; "inbox" is Mark Not Done; `moveTo` takes a folder id (folders of other accounts are skipped). */
 export type Action =
   | "archive"
@@ -491,7 +518,9 @@ export interface Api {
   thread(id: number): Promise<ThreadMessage[]>;
   /** Search with filters (see crates/tern-core/src/query.rs). `partial`: words were not looked for in mail without its text. */
   search(query: string, before: Cursor | null, limit: number): Promise<{ rows: MessageRow[]; partial: boolean; hasMore: boolean }>;
-  /** How many messages a search finds in all (idea 107). */
+  /** The conversations of these messages as list rows, each led by the message given, in the order given. */
+  conversationsOf(ids: number[]): Promise<ThreadRow[]>;
+  /** How many conversations a search finds in all (ideas 107, 169). */
   searchCount(query: string): Promise<number>;
   /** The best matches of a search, and the person, label and files among what it finds. */
   searchBest(query: string): Promise<SearchBest>;
@@ -554,6 +583,18 @@ export interface Api {
   removeRule(id: number): Promise<void>;
   /** Saves text where the person picks; false when they cancel. */
   saveText(title: string, name: string, text: string): Promise<boolean>;
+  /** The Google accounts whose calendars Tern reads. */
+  calendarAccounts(): Promise<CalendarAccount[]>;
+  /** What is on the ticked calendars and not over at `since`. */
+  calendarEvents(since: number): Promise<CalendarEvent[]>;
+  /** Signs in with Google in the browser, for calendars only, and reads them. `hint`: the address expected. */
+  calendarConnect(hint?: string): Promise<CalendarAccount[]>;
+  calendarForget(email: string): Promise<void>;
+  /** Ticks or unticks a calendar; one just ticked is read before this returns. */
+  calendarShow(email: string, id: string, shown: boolean): Promise<void>;
+  /** Reads them again: at once (`now`), else only what is older than a minute. */
+  calendarRead(now: boolean): Promise<void>;
+  onCalendars(f: () => void): void;
   /** Whether a Todoist token is saved (nothing is asked of Todoist). */
   todoistConnected(): Promise<boolean>;
   /** Checks the token with Todoist and keeps it in the keyring; the projects it found. */
@@ -620,6 +661,8 @@ export interface Api {
   senderChoices(): Promise<SenderChoice[]>;
   /** How many people wait in New people (the screener). */
   newPeople(): Promise<number>;
+  /** How many conversations are snoozed, and how many are on the Read later shelf. */
+  putAway(): Promise<[number, number]>;
   /** Queues the one-click unsubscribe this message offers, with the usual undo. Null when it offers none. */
   unsubscribe(id: number): Promise<number[] | null>;
   /** Unread messages in [Important, Other]. */
@@ -719,11 +762,11 @@ export interface Api {
   settings(): Promise<Record<string, unknown>>;
   setSetting(key: string, value: unknown): Promise<void>;
   /** Each account's sync state as last reported; `onSyncState` has the changes after that. */
-  syncStates(): Promise<Record<number, SyncState>>;
+  syncStates(): Promise<Record<number, SyncReport>>;
   syncProgress(): Promise<SyncProgress[]>;
   /** The person opened this folder: check it on the server now. */
   checkFolder(id: number): Promise<void>;
-  onSyncState(f: (accountId: number, state: SyncState) => void): void;
+  onSyncState(f: (accountId: number, report: SyncReport) => void): void;
   openUrl(url: string): void;
   /** The version, the log file, and the details a bug report needs (no addresses). */
   about(): Promise<About>;
@@ -838,6 +881,7 @@ const tauri: Api = {
   labelConversations: (ids, label, add) => invoke("label_conversations", { ids, label, add }),
   thread: (id) => invoke("thread", { id }),
   search: (query, before, limit) => invoke("search", { query, before, limit }),
+  conversationsOf: (ids) => invoke("conversations_of", { ids }),
   searchCount: (query) => invoke("search_count", { query }),
   searchBest: (query) => invoke("search_best", { query }),
   messageRows: (ids) => invoke("message_rows", { ids }),
@@ -908,6 +952,13 @@ const tauri: Api = {
   addRule: (rule, ids) => invoke("add_rule", { rule, ids }),
   removeRule: (id) => invoke("remove_rule", { id }),
   saveText: (title, name, text) => invoke("save_text", { title, name, text }),
+  calendarAccounts: () => invoke("calendar_accounts"),
+  calendarEvents: (since) => invoke("calendar_events", { since }),
+  calendarConnect: (hint) => invoke("calendar_connect", { hint: hint ?? null }),
+  calendarForget: (email) => invoke("calendar_forget", { email }),
+  calendarShow: (email, id, shown) => invoke("calendar_show", { email, id, shown }),
+  calendarRead: (now) => invoke("calendar_read", { now }),
+  onCalendars: (f) => void listen("calendars-changed", f),
   todoistConnected: () => invoke("todoist_connected"),
   todoistConnect: (token) => invoke("todoist_connect", { token }),
   todoistProjects: () => invoke("todoist_projects"),
@@ -977,6 +1028,7 @@ const tauri: Api = {
   setSender: (accountId, addr, choice) => invoke("set_sender", { accountId, addr, choice }),
   senderChoices: () => invoke("sender_choices"),
   newPeople: () => invoke("new_people"),
+  putAway: () => invoke("put_away"),
   unsubscribe: (id) => invoke("unsubscribe", { id }),
   splitUnread: () => invoke("split_unread"),
   snooze: (ids, due) => invoke("snooze", { ids, due }),
@@ -1010,7 +1062,7 @@ const tauri: Api = {
   setSetting: (key, value) => invoke("set_setting", { key, value }),
   checkFolder: (id) => invoke("check_folder", { id }),
   onSyncState: (f) =>
-    void listen<{ accountId: number; state: SyncState }>("sync-state", (e) => f(e.payload.accountId, e.payload.state)),
+    void listen<{ accountId: number } & SyncReport>("sync-state", (e) => f(e.payload.accountId, e.payload)),
   openUrl: (url) => void import("@tauri-apps/plugin-opener").then((m) => m.openUrl(url)),
   about: () => invoke("about"),
   openLogs: () => invoke("open_logs"),
@@ -1165,6 +1217,12 @@ function fake(): Api {
     33: { from: "Alan Turing", subject: "Numbers for the board", body: `Hello,\n\nThe first draft is attached. I'll send the final sheet by ${weekdayIn(5)}.\n\nAlan` },
     38: { from: "Cloud Host", subject: "Your subscription renewal", body: `Hello,\n\nYour Cloud Host plan renews on ${dayIn(23)}.\nTotal: $19.00\n\nNothing to do on your side.` },
   };
+  // Companies write from a role at their own domain, as they do; people from a name.
+  const COMPANIES = new Set(["Example Accounts", "Corner Coffee", "Rail Example", "Cloud Host", "Bookshop"]);
+  const addrOf = (name: string) => {
+    const dashed = name.toLowerCase().replace(/\s/g, COMPANIES.has(name) ? "-" : ".");
+    return COMPANIES.has(name) ? `hello@${dashed}.example` : `${dashed}@example.com`;
+  };
   let messages: ThreadMessage[] = Array.from({ length: size }, (_, i) => {
     // A sign-in code (idea 114) and a few receipts (idea 115) among the rest, each a conversation of its own.
     const special = SPECIAL[i];
@@ -1191,7 +1249,7 @@ function fake(): Api {
       threadId: location.hash === "#long" ? `t${i - (i % 10)}` : i % 5 < 3 ? `t${i - (i % 5)}` : `t${i}`,
       subject,
       fromName: name,
-      fromAddr: `${name.toLowerCase().replace(/\s/g, ".")}@example.com`,
+      fromAddr: addrOf(name),
       date: i === 8 ? now - 240 : now - i * 1700,
       snippet: body.replace(/\s+/g, " ").slice(special ? 0 : 4, 150),
       seen: i % 4 !== 0,
@@ -1230,10 +1288,10 @@ function fake(): Api {
     ["alan.turing", "Numbers for the board", "Alan, thanks for these. Are these before or after tax?", 4],
     ["grace.hopper", "Design review", "Hi Grace,\n\nShall I book Studio 4 for the afternoon?", 3],
     ["ada.lovelace", "Slike s radionice", "Zdravo Ada,\n\nMogu li iskoristiti treću sliku na našoj stranici?\n\nHvala", 2],
-    ["cloud.host", "Moving the server to Frankfurt", "Hello,\n\nWhat is the earliest date you can do?", 6],
+    ["Cloud Host", "Moving the server to Frankfurt", "Hello,\n\nWhat is the earliest date you can do?", 6],
   ];
   const rules: Rule[] = [
-    { id: 1, accountId: 1, from: "corner.coffee@example.com", subject: "receipt", to: "", attachment: false, place: { folder: "Receipts" }, read: true, star: false, created: now - 86_400 },
+    { id: 1, accountId: 1, from: "hello@corner-coffee.example", subject: "receipt", to: "", attachment: false, place: { folder: "Receipts" }, read: true, star: false, created: now - 86_400 },
   ];
   const fits = (r: Rule, m: ThreadMessage) =>
     m.accountId === r.accountId &&
@@ -1266,7 +1324,7 @@ function fake(): Api {
       subject,
       fromName: account.displayName,
       fromAddr: account.email,
-      toAddrs: `${to}@example.com`,
+      toAddrs: COMPANIES.has(to) ? addrOf(to) : `${to}@example.com`,
       date: now - days * 86_400,
       snippet: text.replace(/\s+/g, " "),
       bodyText: text,
@@ -1283,6 +1341,49 @@ function fake(): Api {
   const personNotes = new Map<string, string>();
   const exportListeners: ((p: { done: number; total: number }) => void)[] = [];
   let exportStopped = false;
+  // #calendar: start with a Google account's calendars, to see their events beside the mail's days.
+  const GOOGLE: CalendarAccount = {
+    email: account.email,
+    readAt: now - 180,
+    problem: null,
+    signInAgain: false,
+    calendars: [
+      { id: account.email, name: "Work", colour: "#3f51b5", shown: true },
+      { id: "family", name: "Family", colour: "#0b8043", shown: true },
+      { id: "climbing", name: "Climbing club", colour: "#d50000", shown: false },
+      { id: "holidays", name: "Holidays in Bosnia & Herzegovina", colour: "#f09300", shown: false },
+    ],
+  };
+  let calendarAccounts: CalendarAccount[] = location.hash === "#calendar" ? [GOOGLE] : [];
+  const calendarListeners: (() => void)[] = [];
+  const calendarsChanged = () => calendarListeners.forEach((f) => f());
+  /** What is on them: days from now, hours, and what. Null hours are the whole day, `long` how many. */
+  const onCalendars = (): CalendarEvent[] => {
+    const of = (calendar: string, day: number, hours: [number, number] | null, title: string, more: Partial<CalendarEvent> & { long?: number } = {}): CalendarEvent => {
+      const { long = 1, ...rest } = more;
+      const d = new Date();
+      const at = (h: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + day, Math.floor(h), (h % 1) * 60).getTime() / 1000;
+      const midnight = (n: number) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() + n) / 1000;
+      const c = GOOGLE.calendars.find((x) => x.id === calendar)!;
+      const id = `${title}-${day}`;
+      return {
+        id, uid: `${id}@google.com`, start: hours ? at(hours[0]) : midnight(day), end: hours ? at(hours[1]) : midnight(day + long), allDay: !hours, title, place: "",
+        link: "https://calendar.google.com/calendar/", answer: null, free: false, account: GOOGLE.email, calendar, calendarName: c.name, colour: c.colour, ...rest,
+      };
+    };
+    const work = GOOGLE.calendars[0].id;
+    const weekday = (n: number) => ![0, 6].includes(new Date(Date.now() + n * 86_400_000).getDay());
+    return [
+      ...Array.from({ length: 90 }, (_, n) => n).filter(weekday).map((n) => of(work, n, [9.5, 9.75], "Standup", { uid: "standup@google.com", place: "https://meet.google.com/abc-defg-hij" })),
+      of(work, 1, [14, 15], "One to one with Grace", { place: "Room 4" }),
+      of("family", 1, [18, 19.5], "Parents' evening", { place: "Primary school" }),
+      of("family", 3, null, "Ski trip", { long: 4, free: true }),
+      of(work, 15, [13.5, 14.5], "Budget round", { answer: "maybe" }),
+      of(work, 15, [14, 15], "Design review", { uid: "review-1@example.com" }),
+      of("climbing", 2, [19, 21], "Bouldering"),
+      of("holidays", 7, null, "Holiday"),
+    ].filter((e) => calendarAccounts.some((a) => a.calendars.some((c) => c.id === e.calendar && c.shown)));
+  };
   // #todoist: start connected, to see the Tasks section and the task box.
   let todoistToken = location.hash === "#todoist" ? "fake" : "";
   const TODOIST_PROJECTS: TodoistProject[] = [
@@ -1292,7 +1393,7 @@ function fake(): Api {
   ];
   const fakeTasks: (TaskRow & { thread: string })[] = [];
   let nextTask = 1;
-  const stateListeners: ((accountId: number, state: SyncState) => void)[] = [];
+  const stateListeners: ((accountId: number, report: SyncReport) => void)[] = [];
   let waiting: OutboxWaiting[] =
     location.hash === "#offline"
       ? [
@@ -1331,6 +1432,22 @@ function fake(): Api {
   const pending = new Map<number, () => void>();
   let nextToken = 1;
   const row = ({ messageId, toAddrs, bodyText, bodyHtml, bodyLoaded, attachments, draftId, listUnsubscribe, oneClick, ...r }: ThreadMessage): MessageRow => r;
+  /** The conversation of `m` as a list row led by it. */
+  const threadRow = (m: ThreadMessage): ThreadRow => {
+    const all = messages.filter((o) => o.threadId === m.threadId).sort((a, b) => a.date - b.date);
+    const mine = (o: ThreadMessage) => o.fromAddr === account.email || o.fromAddr.startsWith("you@");
+    const nameOf = (addr: string) => messages.find((o) => o.fromAddr === addr)?.fromName ?? addr;
+    return {
+      ...row(m),
+      count: all.length,
+      unread: all.filter((o) => !o.seen).length,
+      flagged: all.some((o) => o.flagged),
+      participants: [...new Set(all.map((o) => (mine(o) ? "me" : o.fromName)))].slice(0, 4),
+      snoozedUntil: snoozed.get(m.threadId) ?? null,
+      labels: labelsOf(m),
+      sentTo: mine(m) ? m.toAddrs.split(",").map((a) => nameOf(a.trim())) : [],
+    };
+  };
   // Every seventh conversation is a newsletter, for the Other split.
   // What the person chose, by address or `@domain`: as the engine's sender_state.
   const senderStates = new Map<string, { state: SenderState; since: number }>();
@@ -1466,22 +1583,17 @@ function fake(): Api {
       const newer = (m: ThreadMessage) => !!before && (m.date > before.date || (m.date === before.date && m.id >= before.id));
       const shown = new Set(messages.filter((m) => inTarget(m, target) && newer(m)).map((m) => m.threadId));
       const out: ThreadRow[] = [];
-      for (const m of messages.filter((m) => inTarget(m, target) && !newer(m)).sort((a, b) => b.date - a.date || b.id - a.id)) {
+      // Snoozed mail is listed by when it returns, all of it at once.
+      const back = "role" in target && target.role === "snoozed" ? (m: ThreadMessage) => snoozed.get(m.threadId) ?? 0 : null;
+      if (back && before) return [];
+      for (const m of messages.filter((m) => inTarget(m, target) && !newer(m)).sort((a, b) => (back ? back(a) - back(b) : 0) || b.date - a.date || b.id - a.id)) {
         if (out.length >= limit) break;
         if (shown.has(m.threadId)) continue;
         shown.add(m.threadId);
-        const all = messages.filter((o) => o.threadId === m.threadId).sort((a, b) => a.date - b.date);
-        const participants = [...new Set(all.map((o) => o.fromName))].slice(0, 4);
         out.push({
-          ...row(m),
-          count: all.length,
-          unread: all.filter((o) => !o.seen).length,
-          flagged: all.some((o) => o.flagged),
-          participants,
-          snoozedUntil: snoozed.get(m.threadId) ?? null,
+          ...threadRow(m),
           // Open the page with #followup to see a follow-up that came due, pinned at the top.
           followUp: location.hash === "#followup" && out.length === 0 && !before,
-          labels: labelsOf(m),
         });
       }
       return out;
@@ -1539,12 +1651,14 @@ function fake(): Api {
       const asleep = terms.includes("is:snoozed");
       const hasFolder = terms.some((t) => /^(?:in|label):/.test(t));
       const from = terms.find((t) => t.startsWith("from:"))?.slice(5);
+      const both = terms.find((t) => t.startsWith("with:"))?.slice(5);
       const named = terms.find((t) => t.startsWith("filename:"))?.slice(9).replaceAll('"', "");
-      terms = terms.filter((t) => !/^(from|filename):/.test(t) && t !== "is:marked" && t !== "has:note" && t !== "is:snoozed" && !/^(?:in|label):/.test(t));
+      terms = terms.filter((t) => !/^(from|with|filename):/.test(t) && t !== "is:marked" && t !== "has:note" && t !== "is:snoozed" && !/^(?:in|label):/.test(t));
       const notes = (m: ThreadMessage) => fakeMarks.filter((k) => k.message === m.id).map((k) => `${k.text} ${k.note}`).join(" ");
       const matched = messages
         .filter((m) => hasFolder || (m.folderId !== 4 && m.folderId !== 5))
         .filter((m) => !from || m.fromAddr.includes(from))
+        .filter((m) => !both || `${m.fromAddr} ${m.toAddrs}`.toLowerCase().includes(both))
         .filter((m) => !named || m.attachments.some((a) => a.name.toLowerCase().includes(named)))
         .filter((m) => !marked || fakeMarks.some((k) => k.message === m.id))
         .filter((m) => !noted || fakeMarks.some((k) => k.message === m.id && k.note))
@@ -1576,13 +1690,8 @@ function fake(): Api {
         more: false,
       };
     },
-    searchCount: async (query) => {
-      const hasFolder = /\b(?:in|label):/i.test(query);
-      const terms = query.toLowerCase().split(/\s+/).filter((t) => t && !t.includes(":"));
-      return messages
-        .filter((m) => hasFolder || (m.folderId !== 4 && m.folderId !== 5))
-        .filter((m) => terms.every((t) => `${m.subject} ${m.fromName} ${m.bodyText}`.toLowerCase().includes(t))).length;
-    },
+    conversationsOf: async (ids) => ids.flatMap((id) => messages.filter((m) => m.id === id).map(threadRow)),
+    searchCount: async (query) => new Set((await api.search(query, null, 100_000)).rows.map((m) => m.threadId)).size,
     apply: async (ids, action) => {
       const before = messages.map((m) => ({ ...m }));
       const dest =
@@ -1700,9 +1809,9 @@ function fake(): Api {
     },
     contacts: async (query) => {
       const q = query.toLowerCase();
-      const people = names.map((n) => ({ name: n, email: `${n.toLowerCase().replace(/\s/g, ".")}@example.com` }));
+      const people = names.map((n) => ({ name: n, email: `${n.toLowerCase().replace(/\s/g, ".")}@example.com`, written: true }));
       // Two people with one name, to try the chip that names the domain (idea 125).
-      people.push({ name: "Ada Lovelace", email: "ada@analytical.engine" });
+      people.push({ name: "Ada Lovelace", email: "ada@analytical.engine", written: false });
       return q ? people.filter((p) => p.email.startsWith(q) || p.name.toLowerCase().split(" ").some((w) => w.startsWith(q))).slice(0, 5) : [];
     },
     contactCard: async (email) => {
@@ -1736,6 +1845,27 @@ function fake(): Api {
       if (body.trim()) personNotes.set(email.toLowerCase(), body);
       else personNotes.delete(email.toLowerCase());
     },
+    calendarAccounts: async () => structuredClone(calendarAccounts),
+    calendarEvents: async (since) => onCalendars().filter((e) => e.end >= since),
+    calendarConnect: async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      calendarAccounts = [{ ...GOOGLE, readAt: Date.now() / 1000 }];
+      calendarsChanged();
+      return structuredClone(calendarAccounts);
+    },
+    calendarForget: async (email) => {
+      calendarAccounts = calendarAccounts.filter((a) => a.email !== email);
+      calendarsChanged();
+    },
+    calendarShow: async (email, id, shown) => {
+      calendarAccounts = calendarAccounts.map((a) => (a.email === email ? { ...a, calendars: a.calendars.map((c) => (c.id === id ? { ...c, shown } : c)) } : a));
+      calendarsChanged();
+    },
+    calendarRead: async () => {
+      calendarAccounts = calendarAccounts.map((a) => ({ ...a, readAt: Date.now() / 1000 }));
+      calendarsChanged();
+    },
+    onCalendars: (f) => void calendarListeners.push(f),
     todoistConnected: async () => todoistToken !== "",
     todoistConnect: async (token) => {
       if (!token.trim()) throw "Paste the API token from Todoist's settings";
@@ -1920,9 +2050,12 @@ function fake(): Api {
     networkBack: () => {},
     onChange: (f) => void listeners.push(() => f(null)),
     // Open the page with #offline to see how a lost connection looks.
-    // #offline, #paused and #backfill show those states; #backfill also a download in progress.
+    // #offline, #certificate, #paused and #backfill show those states; #backfill also a download in progress.
     syncStates: async () => ({
-      1: ({ "#offline": "offline", "#paused": "paused", "#backfill": "syncing" } as const)[location.hash] ?? "idle",
+      1: {
+        state: ({ "#offline": "offline", "#certificate": "certificate", "#paused": "paused", "#backfill": "syncing" } as const)[location.hash] ?? "idle",
+        certificate: location.hash === "#certificate" ? { host: "mail.example.com", fault: "expired", at: now - 86_400 } : null,
+      },
     }),
     syncProgress: async () => [
       location.hash === "#backfill"
@@ -1930,11 +2063,11 @@ function fake(): Api {
         : { accountId: 1, have: messages.length, total: messages.length, unchecked: 0, withText: messages.length, messages: messages.length },
     ],
     onSyncState: (f) => void stateListeners.push(f),
-    setSyncPaused: async (on) => stateListeners.forEach((f) => f(1, on ? "paused" : "idle")),
+    setSyncPaused: async (on) => stateListeners.forEach((f) => f(1, { state: on ? "paused" : "idle", certificate: null })),
     // A short pass, so the button's turning arrows can be seen.
     async syncNow() {
-      for (const f of stateListeners) f(1, "syncing");
-      setTimeout(() => stateListeners.forEach((f) => f(1, "idle")), 1200);
+      for (const f of stateListeners) f(1, { state: "syncing", certificate: null });
+      setTimeout(() => stateListeners.forEach((f) => f(1, { state: "idle", certificate: null })), 1200);
     },
     checkFolder: async () => {},
     mute: async (ids, mute) => {
@@ -2052,6 +2185,10 @@ function fake(): Api {
       else senderStates.delete(addr.toLowerCase());
       changed();
     },
+    async putAway() {
+      const n = async (role: string) => (await this.listThreads({ role }, null, 500)).length;
+      return [await n("snoozed"), await n("later")];
+    },
     newPeople: async () => new Set(messages.filter((m) => inTarget(m, { role: "new_people" })).map((m) => m.fromAddr.toLowerCase())).size,
     senderChoices: async () =>
       [...senderStates].map(([addr, c]) => ({
@@ -2082,7 +2219,7 @@ function fake(): Api {
       const h = /^(\d+)\s*h/.exec(t);
       if (h) return Math.floor(Date.now() / 1000) + Number(h[1]) * 3600;
       const d = new Date();
-      if (t === "later") return Math.floor(Date.now() / 1000) + 3 * 3600;
+      if (t === "later") return Math.ceil((Date.now() / 1000 + 3 * 3600) / 1800) * 1800;
       if (t === "tonight") return d.getHours() >= 18 ? null : Math.floor(d.setHours(18, 0, 0, 0) / 1000);
       const to = { weekend: 6, "next week": 1, mon: 1 }[t];
       d.setDate(d.getDate() + (to === undefined ? 1 : (to - d.getDay() + 7) % 7 || 7));

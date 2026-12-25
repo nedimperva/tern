@@ -7,6 +7,54 @@ every release needs one here before it is tagged.
 
 ## [Unreleased]
 
+Every screen reads the same mail the same way now, and your Google calendars stand beside the days your mail names. This
+version upgrades the mail database (a copy is kept beside it), so 2.8 can't open it afterwards.
+
+### Added
+
+- Google Calendar, read only: connect it in Settings → Calendars and tick the calendars you want. Their events show in
+  Coming up, on the morning screen, beside an invitation for the same day, under a mail that names a time, and as you
+  pick a day to snooze to. A mail and an event that mean the same thing are one line, and an answer you gave in Google
+  Calendar counts in Tern.
+- Coming up in the morning: the next three days that hold something. Answer an invitation there with Yes, Maybe or No,
+  and see what runs at the same time.
+- `with:` in search finds the mail to and from someone.
+
+### Changed
+
+- "Needs you" means somebody needs you: a question, an invitation you have not answered, or a bill due by tomorrow.
+  Receipts, tickets and sign-in codes are one quiet line. The dots in the list and the one-at-a-time run agree with it.
+- A question you answered stops asking, a deadline ("by Friday") beats the other days a mail names, and one tick settles
+  a thing everywhere: in the companion, in Waiting and in Todoist.
+- Esc goes back to where you came from: a mail opened from Coming up, Waiting, Files, Paper trail or the morning returns
+  there, on the same row.
+- Waiting shows the conversation beside the list, with your question marked. Your own mail that nobody answered says how
+  long it has waited, with the same three actions. The sidebar counts what is in Waiting, Coming up, Snoozed and Read
+  later.
+- Snoozed is in the order things come back. The snooze calendar shows which days hold something, and "Later today" lands
+  on a full or half hour.
+- Paper trail says what is still to pay, and a click shows the paper beside the list.
+- `Ctrl+K` finds people first, then their mail, then commands. It opens on what you can do with the mail in front of you,
+  and never has Block or Trash ready under Enter.
+- Search shows a conversation once, and its filters are in one menu.
+- Selecting mail turns the head of the list into its toolbar, so the rows stay where they are. Sent says who each mail
+  went to, and what has no answer yet. New people have Let in, To Other and Block on the row.
+- A task starts with who to answer, about what, and the day the mail names.
+- In a short window a conversation opens at the new message. Undo floats above the reply field, and is there the moment
+  you press Send. If a send goes wrong, the reply opens again with your words in it.
+- Amber recipients are only for people you have never written to, and for those Reply all adds.
+- Done is called Done everywhere, times are written one way, labels go by their own name, and buttons answer the press.
+
+### Fixed
+
+- A server whose certificate has expired says so, with the date and who can put it right, in place of "Can't connect".
+  The same for a certificate that is for another server, revoked or not trusted, and for a wrong clock.
+- The morning and the Friday card name the person you are waiting for, not you, and companies keep their whole name.
+- "Tonight" in yesterday's mail is yesterday, also when you make a task of it, and a price is no longer read as a time.
+- The list marks the mail that is open when it was opened from another screen.
+- A mail that could not go because of its address can be edited from the sync panel, not only sent again.
+- An all-day invitation for one day no longer says it lasts until the next.
+
 ## [2.8.0] - 2026-12-23
 
 What you wait for, what is coming, and answering an invitation where you read it. Search, snooze and the morning screen

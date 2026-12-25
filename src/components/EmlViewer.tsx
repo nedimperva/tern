@@ -7,6 +7,7 @@ import { api } from "../api";
 import { accounts } from "../app/state";
 import { showToast } from "../app/toast";
 import { accountName } from "./settings/shared";
+import { fullClock } from "../times";
 
 // Only the message's own styles and pictures that travel with it: nothing is fetched to show a file.
 const CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">`;
@@ -65,7 +66,7 @@ export function EmlViewer(props: { path: string; onClose: () => void }) {
                     <dd>{m().cc}</dd>
                   </Show>
                   <dt>Date</dt>
-                  <dd>{new Date(m().date * 1000).toLocaleString(undefined, { dateStyle: "full", timeStyle: "short" })}</dd>
+                  <dd>{fullClock(m().date)}</dd>
                   <Show when={m().attachments.length}>
                     <dt>Files</dt>
                     <dd>{m().attachments.join(", ")}</dd>

@@ -4,6 +4,7 @@
 import type { ThreadMessage } from "./api";
 import { findWhenSaid } from "./facts";
 import { readInvite } from "./invite";
+import { daysTo } from "./times";
 import { newWords } from "./words";
 
 export type MailTime = { name: string; due: number; said?: string };
@@ -14,9 +15,20 @@ const at = (day: Date, back: number, hour: number) => Math.floor(new Date(day.ge
 
 /** The times for one message's words, still ahead of `now` (seconds). */
 export function timesFrom(text: string, sent: number, now: number): MailTimes {
-  const found = findWhenSaid(text, sent);
+  const found = findWhenSaid(text, sent, now);
   if (!found) return { times: [], day: null };
-  return timesBefore(found.when.at, found.when.allDay, `It says “${found.said.replace(/\s+/g, " ").trim()}”`, now);
+  const said = `It says “${found.said.replace(/\s+/g, " ").trim()}”`;
+  // Wanted by tomorrow: while there is still time to do it, not the day before that has begun already (idea 154).
+  if (found.when.by && daysTo(found.when.at, now * 1000) === 1) {
+    const today = new Date(now * 1000);
+    const times: MailTime[] = [
+      { name: "This evening", due: at(today, 0, 18) },
+      { name: "Tomorrow, first thing", due: at(today, -1, 8) },
+    ].filter((t) => t.due > now + 60);
+    times[0].said = said;
+    return { times, day: found.when.at };
+  }
+  return timesBefore(found.when.at, found.when.allDay, said, now);
 }
 
 function timesBefore(when: number, allDay: boolean, said: string, now: number): MailTimes {

@@ -56,11 +56,15 @@ a 5-second undo window. If you're offline, it goes once you're back.
   - the person card: how much they write, month by month, how fast you answer, and Important / Other / Blocked in
     one control. It folds to one row (`Shift I`).
   - for someone new, what helps decide (how long they've written, whether you know anyone at their domain, whether
-    it came through a list), and for a newsletter, how many issues you open, with Archive the unopened.
+    it came through a list), and for a newsletter, how many issues you open, with one button to mark the unopened
+    done.
   - your private note on a person, kept only on this computer;
   - what you owe and are owed, the day, place and codes in the newest mail, and your marks;
   - every file you exchanged with them, by kind and month, opening in Tern's own viewer;
   - recent conversations with them.
+- **Coming up.** The days your mail names (`g c`): bills, bookings, plans, promises and invitations, each with the
+  sentence it was read from. Connect Google Calendar in Settings → Calendars and tick the calendars you want: their
+  events stand between them, in the morning, beside an invitation and as you snooze. Tern only reads them.
 - **Todoist.** Connect your own API token, then `t` (or Add task in the brief) makes a task from the mail, going to
   the project you chose, through the same 5-second undo. Only the title, the day, a note you keep and who sent the
   mail go to Todoist. With AI on, Fill proposes the title, the day and a note.
@@ -75,7 +79,7 @@ a 5-second undo window. If you're offline, it goes once you're back.
   Ask your mail (`A`) across everything on this computer, a summary of what came in on the morning screen,
   suggested replies (`q`), and writing help beside compose (`Ctrl J`). Each feature and account is opted in, every
   request says what it sent, and nothing runs in the background.
-- **Desktop integration.** Tray icon, notifications with Archive and Reply, quiet hours, background running, start
+- **Desktop integration.** Tray icon, notifications with Done and Reply, quiet hours, background running, start
   at login, `mailto:` links, and updates from signed releases (a Beta channel in Settings → About).
 - **Inbox Zero** gets a tern scene a day: its migration, a flock for what you cleared, your streak.
 - **Private by default.** Remote images are blocked until you load them, mail HTML runs without scripts, sender
@@ -151,8 +155,11 @@ in [docs/gmail.md](docs/gmail.md).
 - IMAP and SMTP use TLS (rustls with the platform's certificate verifier). Nothing links OpenSSL.
 - Mail HTML is untrusted: it renders in a sandboxed frame with no scripts, under a content security policy that
   blocks remote content until you choose "Load images". Links open in your browser.
-- Unless you load a message's images, turn on sender logos, ask the AI something or add a task to Todoist, Tern
-  talks only to your mail servers. It sends no analytics or crash reports.
+- Unless you load a message's images, turn on sender logos, ask the AI something, add a task to Todoist or connect
+  Google Calendar, Tern talks only to your mail servers. It sends no analytics or crash reports.
+- Google Calendar is read only, with its own permission, apart from Gmail's. Tern keeps the names, times and places
+  of the events on the calendars you tick, on this computer, and forgets them when you untick or disconnect. It does
+  not read descriptions or who else is invited.
 - AI keys and the Todoist token live in the keyring too. AI requests go only to the provider you chose, with your
   key, only when you ask; Todoist gets a task's title, day and note, never the mail's text.
 
@@ -235,7 +242,7 @@ These follow Gmail's shortcuts. `Ctrl K` opens the command bar and `?` lists eve
 | | |
 |---|---|
 | `j` / `k` | next / previous message |
-| `e` | archive |
+| `e` | done: out of the inbox, into the archive |
 | `l` | put a Gmail label on or take it off |
 | `#` | move to Trash |
 | `s` | star |
@@ -294,6 +301,7 @@ crates/tern-core/        the engine (Rust, no UI)
   src/secrets.rs         passwords in Credential Manager / Secret Service / Keychain
   src/presets.rs         server settings for well-known providers
   src/ai/                optional AI: the gate every request passes, prompts, Claude / OpenAI / Gemini
+  src/calendar.rs        reading Google Calendar
   src/todoist.rs         the Todoist client (tasks go through the outbox)
   src/unsubscribe.rs     one-click unsubscribe (RFC 8058)
   src/mbox.rs            mail as files: mbox export and import
@@ -308,7 +316,8 @@ src/                     the UI (SolidJS): virtualized list, thread view, compos
 Delivery follows milestones: safe foundation → Linux private alpha → focused Linux beta → Windows release (1.0) →
 expansion. Tern 2.x is out for Linux and Windows: 2.0 brought "your inbox, your rules" (New people, blocking,
 one-click unsubscribe, the companion, the brief and Todoist), 2.1 the title bar, Search the server and mail as
-files, and 2.2 one grammar for every settings page. Next: an AUR package, then calendar and more providers. See
+files, and 2.2 one grammar for every settings page. Next: an AUR package, then more
+providers. See
 [docs/PLAN.md](docs/PLAN.md).
 
 ## Contributing

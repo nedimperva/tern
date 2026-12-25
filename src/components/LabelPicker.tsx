@@ -51,7 +51,7 @@ export function LabelPicker(props: {
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a click beside the dialog closes it, as Esc does
     <div class="overlay" onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}>
-      <div class="command-bar snooze" role="dialog" aria-modal="true" aria-label="Labels">
+      <div class="command-bar labels" role="dialog" aria-modal="true" aria-label="Labels">
         <div class="head">
           <span class="context">{props.count === 1 ? "Label" : `Label ${props.count}`}</span>
           <input
@@ -79,14 +79,14 @@ export function LabelPicker(props: {
                   {nest(l).name}
                 </span>
                 <Show when={has(l)}>
-                  <span class="when">✓ Remove</span>
+                  <span class="when">{props.count === 1 ? "On this mail" : "On all of them"}</span>
                 </Show>
               </li>
               </>
             )}
           </For>
         </ul>
-        <p class="snooze-note">Gmail gets the change after the undo window. New labels are made in Gmail.</p>
+        <p class="foot">{has(shown()[index()] ?? props.labels[0]) ? "Enter takes it off. " : ""}New labels are made in Gmail.</p>
       </div>
     </div>
   );

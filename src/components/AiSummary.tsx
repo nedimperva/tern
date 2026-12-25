@@ -1,18 +1,19 @@
-import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { api, type AiFact, type AiSummary as Summary, type ThreadMessage } from "../api";
 import { summons } from "../ai";
 import type { Facts } from "../facts";
-import { promisesIn } from "../promises";
 import { settings } from "../settings";
-import { dayWord, startTask, taskRows, todoistOn } from "../app/tasks";
-import { snoozeFor, whenSaid } from "./Details";
+import { pledgesOf, startTask, taskOf, taskRows, todoistOn } from "../app/tasks";
+import { showComing } from "../app/ahead";
+import type { Coming } from "../coming";
+import { atOnceSaid, snoozeFor, wantedSaid, whenSaid } from "./Details";
 import { Icon } from "./Icon";
 
 type Action = { name: string; run: () => void; primary?: boolean };
 /** `tag` is read out and shown on hover; `said` puts it in the line too, where the words alone don't say it. */
-type Row = { tag: string; said?: boolean; tone: "ask" | "day" | "plain" | "done"; text: string; actions: Action[] };
+type Row = { tag: string; said?: boolean; tone: "ask" | "day" | "plain" | "done" | "clash"; text: string; actions: Action[] };
 // The same icons the companion gives these facts, so the two say it one way (idea 76).
-const TONE_ICON = { ask: "message", day: "calendar", plain: "map-pin", done: "check" } as const;
+const TONE_ICON = { ask: "message", day: "calendar", plain: "map-pin", done: "check", clash: "clock" } as const;
 
 /** The brief under a conversation's subject (docs/design/ui.md §4.2, canvas "Tern summary directions", A + C): what
  * came since you last read it, then what Tern found on this computer (what you were asked, the day, the place), each
@@ -23,6 +24,8 @@ export function Brief(props: {
   mine: (addr: string) => boolean;
   /** What the newest message holds (`facts.ts`), or null. */
   facts: Facts | null;
+  /** What else runs at the time it names. */
+  atOnce: Coming | null;
   /** Coming back to the conversation: how many are new and how many ask you something. */
   back: { count: number; questions: number; first: number } | null;
   ai: boolean;
@@ -47,7 +50,7 @@ export function Brief(props: {
       for (const f of s.facts) out.push(aiRow(f));
     } else {
       // Asked of you by someone else, not ticked off in the companion: the newest two.
-      const asked = promisesIn(props.messages, props.mine).filter((p) => p.yours && p.who !== "You" && !settings.promisesDone.includes(p.key));
+      const asked = pledgesOf(props.messages, props.mine).filter((p) => p.yours && p.who !== "You" && !settings.promisesDone.includes(p.key));
       for (const p of asked.slice(-2)) {
         const m = props.messages.find((x) => x.id === p.message);
         out.push({
@@ -57,7 +60,7 @@ export function Brief(props: {
           text: m === last() ? p.text : `${p.who}: ${p.text}`,
           actions: [
             ...(m ? [{ name: "Answer", run: () => props.onReply(m), primary: true }] : []),
-            ...task(p.text, p.due ? dayWord(p.due) : "", p.key),
+            ...task(taskOf(p, props.messages).title, taskOf(p, props.messages).due, p.key),
             ...(m === last() ? [] : [{ name: "Show", run: () => props.onJump(p.message) }]),
           ],
         });
@@ -76,12 +79,13 @@ export function Brief(props: {
       {
         tag: day ? "The day" : "The place",
         tone: day ? "day" : "plain",
-        text: [day && whenSaid(day), where].filter(Boolean).join(", "),
+        text: [day && (day.by ? wantedSaid(day) : whenSaid(day)), where].filter(Boolean).join(", "),
         actions: [
-          ...(day ? [{ name: "Snooze till then", run: () => props.onSnooze(snoozeFor(day)) }] : []),
+          ...(day ? [{ name: day.by && day.allDay ? "Snooze to the morning" : "Snooze till then", run: () => props.onSnooze(snoozeFor(day)) }] : []),
           ...(where ? [{ name: "Map", run: () => api.openUrl(`https://www.openstreetmap.org/search?query=${encodeURIComponent(where)}`) }] : []),
         ],
       },
+      ...(day && props.atOnce ? [{ tag: "At the same time", tone: "clash" as const, text: atOnceSaid(props.atOnce), actions: [{ name: "Show", run: () => showComing(props.atOnce!.key) }] }] : []),
     ];
   });
 
@@ -91,6 +95,27 @@ export function Brief(props: {
       : f.kind === "due"
         ? { tag: "Due", said: true, tone: "day", text: f.text, actions: task(last()?.subject ?? "", f.text) }
         : { tag: "Decided", said: true, tone: "done", text: f.text, actions: [] };
+
+  // "Jump to it" while the first new mail is out of sight; at the foot of the brief it already was, mostly.
+  const [away, setAway] = createSignal(false);
+  const look = () => {
+    const pane = document.querySelector(".conversation-pane")?.getBoundingClientRect();
+    const mail = props.back && document.querySelector(`.conversation-pane [data-message="${props.back.first}"]`)?.getBoundingClientRect();
+    setAway(!!pane && !!mail && (mail.top > pane.bottom - 140 || mail.bottom < pane.top + 60));
+  };
+  createEffect(
+    on(
+      () => props.back?.first,
+      (first) => {
+        if (first == null) return;
+        const pane = document.querySelector(".conversation-pane");
+        const frame = requestAnimationFrame(look);
+        pane?.addEventListener("scroll", look, { passive: true });
+        window.addEventListener("resize", look);
+        onCleanup(() => (cancelAnimationFrame(frame), pane?.removeEventListener("scroll", look), window.removeEventListener("resize", look)));
+      },
+    ),
+  );
 
   const shown = () => !!props.back || rows().length > 0 || found().length > 0 || props.ai;
   return (
@@ -103,9 +128,11 @@ export function Brief(props: {
               <span class="since">
                 <strong>{b().count === 1 ? "1 new" : `${b().count} new`} since you read it</strong>
                 {b().questions ? ` · ${b().questions === 1 ? "a question" : `${b().questions} questions`} for you` : ""}
-                <button type="button" class="link" onClick={() => props.onJump(b().first)}>
-                  Jump to it
-                </button>
+                <Show when={away()}>
+                  <button type="button" class="link" onClick={() => props.onJump(b().first)}>
+                    Jump to it
+                  </button>
+                </Show>
               </span>
             )}
           </Show>

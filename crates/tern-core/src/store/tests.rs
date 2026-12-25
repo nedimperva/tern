@@ -2181,6 +2181,7 @@ fn renumbering_keeps_messages_queued_work_is_about_to_change() {
 fn wind_back(conn: &Connection, version: i64) {
     for from in (version..SCHEMA_VERSION).rev() {
         let undo = match from {
+            40 => "DROP TABLE calendar_events; DROP TABLE calendars; DROP TABLE calendar_accounts;",
             39 => "ALTER TABLE bodies DROP COLUMN invite; DROP TABLE invite_answers;",
             38 => "DROP TABLE rules; DROP TABLE rules_done;",
             37 => "DROP TABLE thread_moves;",
@@ -2652,6 +2653,25 @@ fn snoozed_conversations_leave_the_inbox_until_due_or_answered() {
     assert_eq!(woke.iter().map(|m| m.id).collect::<Vec<_>>(), [later]);
     assert_eq!(subjects(&store, "inbox"), ["now", "later"]);
 
+    // The next to come back leads, whatever the mail's own date; the sidebar counts them.
+    store
+        .insert_messages(account, inbox, &[message(4, "tonight", 50), message(5, "next week", 300)])
+        .unwrap();
+    let id = |subject: &str| {
+        let rows = store.list_threads(&ListTarget::Role("inbox".into()), None, 9).unwrap();
+        rows.iter().find(|t| t.latest.subject == subject).unwrap().latest.id
+    };
+    let (tonight, week) = (id("tonight"), id("next week"));
+    store.snooze(&[week], 90_000, 6_000).unwrap();
+    store.snooze(&[tonight], 7_000, 6_000).unwrap();
+    store.snooze(&[later], 8_000, 6_000).unwrap();
+    assert_eq!(subjects(&store, SNOOZED), ["tonight", "later", "next week"]);
+    let after = Some(Cursor { date: 50, id: tonight });
+    let page = store.list_threads(&ListTarget::Role(SNOOZED.into()), after, 1).unwrap();
+    assert_eq!(page.iter().map(|t| t.latest.subject.as_str()).collect::<Vec<_>>(), ["later"]);
+    assert_eq!(store.put_away().unwrap(), (3, 0));
+    store.unsnooze(&[tonight, week, later]).unwrap();
+
     // A reply brings it back early.
     store.snooze(&[later], 9_000, 1_000).unwrap();
     let reply = NewMessage { in_reply_to: Some("1@example.com".into()), ..message(3, "Re: later", 2_000) };
@@ -2731,6 +2751,43 @@ fn migration_5_drops_only_generated_html() {
         .collect::<rusqlite::Result<_>>()
         .unwrap();
     assert_eq!(html, [None, Some("<p>hi</p>".to_string())]);
+}
+
+#[test]
+fn migration_41_adds_calendars_beside_the_mail() {
+    use crate::calendar::{Calendar, Event};
+    let store = Store::open_in_memory().unwrap();
+    let account = store.add_account(&config()).unwrap().id;
+    let folder = store.upsert_folder(account, "INBOX", "inbox").unwrap();
+    store.insert_messages(account, folder, &[message(1, "a", 1)]).unwrap();
+    store.set_invite_answer(account, "e1", Some("yes")).unwrap();
+    let conn = store.conn.into_inner().unwrap();
+    wind_back(&conn, 40);
+    let store = Store::init(conn).unwrap();
+    assert_eq!(store.list(&ListTarget::Folder(folder), None, 10).unwrap().len(), 1);
+    assert_eq!(store.invite_answers().unwrap().len(), 1, "what version 40 kept is still there");
+    assert!(store.calendar_accounts().unwrap().is_empty());
+
+    let mine = Calendar { id: "c".into(), name: "Mine".into(), colour: "#039be5".into(), shown: true };
+    let lunch = Event {
+        id: "l".into(),
+        uid: "l@google.com".into(),
+        start: 100,
+        end: 200,
+        all_day: false,
+        title: "Lunch".into(),
+        place: String::new(),
+        link: String::new(),
+        answer: None,
+        free: false,
+    };
+    store.keep_calendars("ada@example.com", &[mine]).unwrap();
+    assert!(store.keep_events("ada@example.com", "c", std::slice::from_ref(&lunch)).unwrap());
+    assert!(!store.keep_events("ada@example.com", "c", std::slice::from_ref(&lunch)).unwrap());
+    assert_eq!(store.calendar_events(150).unwrap()[0].event, lunch);
+    assert!(store.calendar_events(201).unwrap().is_empty(), "over by then");
+    store.forget_calendars("ada@example.com").unwrap();
+    assert!(store.calendar_events(0).unwrap().is_empty(), "its events go with the account");
 }
 
 #[test]
@@ -2998,6 +3055,38 @@ fn paper_candidates_find_invoices_and_skip_replies() {
 }
 
 #[test]
+fn a_search_counts_conversations_and_finds_mail_with_someone_both_ways() {
+    let (store, account, inbox, _) = setup();
+    let sent = store.upsert_folder(account, "Sent", "sent").unwrap();
+    let day = 86_400;
+    let to = "ada@x.com, carl@z.com, me@example.com";
+    // In the order they were written: mail without references joins the conversation before it.
+    for (folder, m) in [
+        (inbox, mail(1, "Lease", day, "ada@x.com", "me@example.com")),
+        (sent, mail(4, "Re: Lease", 2 * day, "me@example.com", to)),
+        (inbox, mail(2, "Re: Lease", 3 * day, "ada@x.com", "me@example.com")),
+        (inbox, mail(3, "Lease", 40 * day, "bob@y.com", "me@example.com")),
+    ] {
+        store.insert_messages(account, folder, &[m]).unwrap();
+    }
+
+    // Three mails of one conversation and one of another: two rows, so two found.
+    assert_eq!(store.search_count("lease").unwrap(), 2);
+    assert_eq!(store.search_count("with:ada@x.com").unwrap(), 1);
+    let with = store.search("with:ada@x.com", None, 10).unwrap().rows;
+    assert_eq!(with.len(), 3, "what they wrote and what they were sent");
+
+    // The rows are led by the mail that matched, and know the rest of their conversation.
+    let rows = store.conversations_of(&with.iter().map(|m| m.id).collect::<Vec<_>>()).unwrap();
+    let own = rows.iter().find(|r| r.latest.from_addr == "me@example.com").unwrap();
+    assert_eq!(own.count, 3);
+    // Who it went to: by the name mail gave them, by address when nothing did, never the person themselves.
+    assert_eq!(own.sent_to, ["ada", "carl@z.com"]);
+    assert!(rows.iter().filter(|r| r.latest.id != own.latest.id).all(|r| r.sent_to.is_empty()));
+    assert!(store.conversations_of(&[999]).unwrap().is_empty());
+}
+
+#[test]
 fn search_excludes_trash_junk_and_drafts_unless_asked() {
     let (store, account, inbox, _) = setup();
     let trash = store.upsert_folder(account, "Trash", "trash").unwrap();
@@ -3173,7 +3262,7 @@ fn waiting_lists_conversations_the_person_wrote_last_in() {
     let since = now() - 90 * 86_400;
     let got = store.waiting_candidates(since).unwrap();
     assert_eq!(got.iter().map(|w| w.thread.latest.subject.as_str()).collect::<Vec<_>>(), ["asked"]);
-    assert_eq!(got[0].to, [Contact { email: "ada@example.com".into(), name: "Ada".into() }]);
+    assert_eq!(got[0].to, [Contact { email: "ada@example.com".into(), name: "Ada".into(), written: true }]);
     assert_eq!((got[0].text.as_str(), got[0].remind), ("body of asked", None));
 
     // A reminder set later, moved, seen on old conversations too, and taken off.

@@ -1,6 +1,6 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
 import { keyLabel, shortName, type Binding } from "../keys";
-import { fuzzy } from "./CommandBar";
+import { fuzzy } from "../palette";
 import { settings } from "../settings";
 
 const PLACES: { context: Binding["context"]; title: string }[] = [
@@ -16,6 +16,12 @@ export function ShortcutSheet(props: { bindings: Binding[]; onClose: () => void 
     const q = query().trim();
     return props.bindings.filter((b) => !b.hidden && b.keys && (!q || fuzzy(b.name, q) || keyLabel(b.keys).toLowerCase() === q.toLowerCase()));
   });
+  // More below: the sheet fades at its foot, as the palette does, rather than stop mid-row (idea 185).
+  let body!: HTMLDivElement;
+  const [more, setMore] = createSignal(false);
+  const seeMore = () => setMore(body.scrollTop + body.clientHeight < body.scrollHeight - 2);
+  createEffect(on(shown, () => queueMicrotask(seeMore)));
+
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Escape") return;
     e.preventDefault();
@@ -34,7 +40,7 @@ export function ShortcutSheet(props: { bindings: Binding[]; onClose: () => void 
           onInput={(e) => setQuery(e.currentTarget.value)}
           onKeyDown={onKeyDown}
         />
-        <div class="sheet-body">
+        <div class="sheet-body" ref={body} classList={{ more: more() }} onScroll={seeMore}>
           <For each={PLACES}>
             {(place) => (
               <Show when={shown().some((b) => b.context === place.context)}>

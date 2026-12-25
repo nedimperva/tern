@@ -55,7 +55,11 @@ pub fn when(text: &str, now: i64, offset: i64) -> Option<i64> {
     }
     let joined = words.join(" ");
     let fixed = match joined.as_str() {
-        "later" | "later today" => return Some(now + 3 * 3600),
+        // In about three hours, on a full or half hour: "11:40" looks like a mistake beside "18:00".
+        "later" | "later today" => {
+            let half = 30 * 60;
+            return Some((local + 3 * 3600 + half - 1).div_euclid(half) * half - offset * 60);
+        }
         "tonight" | "this evening" => Some(at(today, 19 * 60)),
         "next week" => Some(at(next_weekday(today, 0), 8 * 60)),
         "weekend" | "this weekend" => Some(at(next_weekday(today, 5), 8 * 60)),
@@ -277,7 +281,11 @@ mod tests {
         assert_eq!(when("in 3 days", NOW, BERLIN), Some(NOW + 3 * 86_400));
         assert_eq!(when("in 2 weeks", NOW, BERLIN), Some(NOW + 14 * 86_400));
         assert_eq!(when("45 min", NOW, BERLIN), Some(NOW + 45 * 60));
-        assert_eq!(when("later", NOW, BERLIN), Some(NOW + 3 * 3600));
+        // Three hours on, at the next full or half hour.
+        let later = when("later", NOW, BERLIN).unwrap();
+        assert!((NOW + 3 * 3600..NOW + 3 * 3600 + 30 * 60).contains(&later) && later % (30 * 60) == 0);
+        // Nepal is 5:45 ahead: the half hour on the clock there, not in UTC.
+        assert_eq!((when("later", NOW, 345).unwrap() + 345 * 60) % (30 * 60), 0);
     }
 
     #[test]

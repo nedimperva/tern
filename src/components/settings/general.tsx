@@ -544,7 +544,7 @@ export function NotificationSettings() {
             <strong>Ada Lovelace</strong>
             <span>Offsite: can you bring the Q3 deck?</span>
             <span class="toast-actions">
-              <span>Archive</span>
+              <span>Done</span>
               <span>Reply</span>
             </span>
           </div>

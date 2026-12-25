@@ -22,6 +22,7 @@ export function showToast(text: string, token: number[], after?: () => unknown, 
   const t = { text, token, after, undo: undoAction, until: Date.now() + ms };
   if (token.length || undoAction) undoable = [...stillUndoable(), t];
   putToast(t);
+  return t;
 }
 
 function putToast(t: Toast | null) {
@@ -29,6 +30,12 @@ function putToast(t: Toast | null) {
   setToast(t);
   if (t) toastTimer = window.setTimeout(() => setToast(null), Math.max(0, t.until - Date.now()));
 }
+
+/** Takes a note and its Undo away again: what it said did not happen. */
+export const dropToast = (t: Toast) => {
+  undoable = undoable.filter((u) => u !== t);
+  if (toast() === t) putToast(undoable.at(-1) ?? null);
+};
 
 export async function undo() {
   const t = stillUndoable().pop();

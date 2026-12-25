@@ -75,13 +75,13 @@ export function olderSpan(from: number, to: number, at = new Date()): string {
   return month(a) === month(b) && a.getFullYear() === b.getFullYear() ? `From ${month(a)}` : `From ${month(a)} to ${day}`;
 }
 
-/** A visit starts: on opening Tern, and when its window comes back after the day changed. */
-async function begin() {
+/** A visit starts: on opening Tern, and when its window comes back after the day changed. `waits` says whether anything
+ * waits on the person, once the mail is read for it (src/app/ahead.ts). */
+async function begin(waits: () => Promise<boolean>) {
   since = settings.lastSeen || now() - 12 * 3600;
   await refreshStart();
-  const s = start();
-  const waits = !!s && s.needYou.length + s.back.length + s.waiting.length > 0;
-  if (settings.dayStart === "screen" && settings.dayShown !== today() && waits) {
+  if (settings.dayStart !== "screen" || settings.dayShown === today()) return;
+  if (await waits()) {
     setScreen(true);
     setSetting("dayShown", today());
   }
@@ -92,15 +92,16 @@ export const closeScreen = () => setScreen(false);
 
 /** The morning screen on asking (`g o`), counted afresh. */
 export async function openScreen() {
+  if (start()) setScreen(true);
   await refreshStart();
   if (start()) setScreen(true);
 }
 
 /** Call once settings are loaded. Keeps "last here" up to date while the window shows, so the next visit counts
  * from when the person left. */
-export function startDay() {
+export function startDay(waits: () => Promise<boolean>) {
   createRoot(() => {
-    void begin().then(() => setSetting("lastSeen", now()));
+    void begin(waits).then(() => setSetting("lastSeen", now()));
     let away = document.visibilityState === "hidden";
     const seen = () => document.visibilityState === "visible" && setSetting("lastSeen", now());
     setInterval(seen, 5 * 60_000);
@@ -111,20 +112,9 @@ export function startDay() {
       } else if (away) {
         away = false;
         // Back on another day: a new start, counted from when the window went away.
-        if (settings.dayShown !== today()) void begin();
+        if (settings.dayShown !== today()) void begin(waits);
         else void refreshStart();
       }
     });
   });
-}
-
-/** When a time was, said short: "18:40", "18:40 yesterday", "Monday". */
-export function whenSaid(seconds: number): string {
-  const then = new Date(seconds * 1000);
-  const time = then.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(then).setHours(0, 0, 0, 0)) / 86_400_000);
-  if (days <= 0) return time;
-  if (days === 1) return `${time} yesterday`;
-  if (days < 7) return then.toLocaleDateString(undefined, { weekday: "long" });
-  return then.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }

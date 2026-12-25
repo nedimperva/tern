@@ -5,11 +5,11 @@ import { sidebarKey } from "./panes";
 import { api } from "../api";
 import { askReplies, suggestions, summon } from "../ai";
 import type { MenuItem } from "./menu";
-import type { Command } from "../components/CommandBar";
+import type { Command } from "../palette";
 import { selectedText, switchReading } from "../components/ConversationView";
 import { ROLE_NAMES, targetOf } from "../components/Rail";
 import { openScreen } from "../day";
-import { keyLabel, shortName, type Binding } from "../keys";
+import { keyLabel, nameDetail, shortName, type Binding } from "../keys";
 import { openFind } from "../find";
 import { jumpHit } from "../hits";
 import { jumpMark, showRange } from "../marks";
@@ -22,7 +22,6 @@ import {
   blockSender,
   folderName,
   inTrash,
-  isMine,
   markAllRead,
   moveToSplit,
   mute,
@@ -43,8 +42,9 @@ import {
 import { moveMessage, open, toggleMessage, unmute, viewFiles } from "./conversation";
 import { newMessage, reply, respond } from "./composing";
 import { escape, extend, go, isSaved, load, move, nextSplit, runSearch, toggleSaved, toggleSelected } from "./list";
-import { rowKey, withGroups } from "./rows";
-import { startTask, suggestTask, todoistOn } from "./tasks";
+import { keyOf, withGroups } from "./rows";
+import { hasCalendars } from "./calendars";
+import { taskHere, todoistOn } from "./tasks";
 import { exportable, exportList, exportName, importMbox, saveEml } from "./files";
 import {
   accounts,
@@ -103,11 +103,11 @@ export const bindings = (): Binding[] => [
   { keys: "o", name: "Open conversation", context: "list", run: () => open(current()), hidden: true },
   { keys: "Shift+Enter", name: "Open in its own window", run: () => void inWindow() },
   { keys: "Escape", name: "Back", run: escape },
-  { keys: "e", name: "Done (archive)", run: () => act("archive") },
+  { keys: "e", name: "Done", also: "archive", run: () => act("archive") },
   { keys: "E", name: "Not done (back to Inbox)", run: () => act("inbox") },
-  { keys: "!", name: "Mark as spam", run: () => act("junk") },
+  { keys: "!", name: "Mark as spam", also: "junk", careful: true, run: () => act("junk") },
   { keys: "m", name: "Mute", run: mute },
-  { keys: "#", name: !searching() && inTrash() ? "Delete permanently" : "Move to Trash", run: () => act("trash") },
+  { keys: "#", name: !searching() && inTrash() ? "Delete permanently" : "Move to Trash", also: "delete remove bin", careful: true, run: () => act("trash") },
   { keys: "Delete", name: !searching() && inTrash() ? "Delete permanently" : "Move to Trash", run: () => act("trash"), hidden: true },
   { keys: "s", name: "Star or unstar", run: toggleStar },
   { keys: "u", name: "Mark read or unread", run: toggleRead },
@@ -115,7 +115,7 @@ export const bindings = (): Binding[] => [
   { keys: "x", name: "Select conversation", context: "list", run: () => toggleSelected() },
   { keys: "J", name: "Select and move down", context: "list", run: () => extend(1), repeat: true },
   { keys: "K", name: "Select and move up", context: "list", run: () => extend(-1), repeat: true },
-  { keys: "Ctrl+a", name: "Select all", context: "list", run: () => setSelection(new Set(rows().map(rowKey))) },
+  { keys: "Ctrl+a", name: "Select all", context: "list", run: () => setSelection(new Set(rows().map(keyOf))) },
   { keys: "n", name: "Next message", context: "conversation", run: () => moveMessage(1), repeat: true },
   { keys: "p", name: "Previous message", context: "conversation", run: () => moveMessage(-1), repeat: true },
   { keys: "o", name: "Expand or collapse message", context: "conversation", run: () => toggleMessage(messageFocus()) },
@@ -134,11 +134,7 @@ export const bindings = (): Binding[] => [
           keys: "t",
           name: "Add a task to Todoist from this conversation",
           context: "conversation" as const,
-          run: () => {
-            const s = suggestTask(messages, isMine);
-            const last = messages[messages.length - 1];
-            if (last) startTask(last.id, s.title, s.due);
-          },
+          run: taskHere,
         },
       ]
     : []),
@@ -154,7 +150,7 @@ export const bindings = (): Binding[] => [
         { keys: "y", name: "Let them in (Important)", context: "list" as const, run: () => void screen(false) },
         { keys: "O", name: "Send them to Other", context: "list" as const, run: () => void screen(true) },
         // Blocking takes all they sent to Done, not only the row's newest conversation.
-        { keys: "X", name: "Block them", context: "list" as const, run: () => void blockSender(false, senderHere(), withGroups(targets())) },
+        { keys: "X", name: "Block them", careful: true, context: "list" as const, run: () => void blockSender(false, senderHere(), withGroups(targets())) },
       ]
     : []),
   ...(aiOn("summaries", messages[0]?.accountId)
@@ -272,7 +268,7 @@ export const menu = (all: Binding[]) => {
 /** A rule from this mail: the dialog, not a key, since it is made once and then forgotten. */
 const fromNowOn = (): MenuItem[] => {
   const r = senderHere();
-  return r ? [{ name: `From now on, for mail like this…`, run: () => setRuleFor(r) }] : [];
+  return r ? [{ name: `From now on, for mail like this…`, run: () => setRuleFor({ mail: r }) }] : [];
 };
 
 /** Block the sender, or everyone at their domain: in the menu and the palette, with no key (`B` reads). */
@@ -286,14 +282,23 @@ const blocking = (): MenuItem[] => {
   ];
 };
 
+const SCREENS = ["g w", "g c", "g o"];
+/** Quicker by key than by name: these end the palette's list (idea 168). */
+const moving = (b: Binding) => b.repeat || b.keys === "Escape" || (b.keys === "Enter" && b.context === "list");
+
 /** The command palette: every key that works here, then what has no key. */
 export const commands = (all: Binding[]): Command[] => [
   ...all
     .filter((b) => !b.hidden && !b.keys.startsWith("Ctrl+,") && b.keys !== "g l" && (!b.context || b.context === context()))
+    // The screens that say what waits and what comes lead their group.
+    .sort((a, b) => Number(SCREENS.includes(b.keys)) - Number(SCREENS.includes(a.keys)))
     .map((b) => ({
-      name: b.name,
+      name: shortName(b.name),
+      detail: nameDetail(b.name),
+      also: b.also,
+      careful: b.careful,
       keys: keyLabel(b.keys),
-      group: b.keys.startsWith("g ") ? "Go to" : "Actions",
+      group: b.keys.startsWith("g ") ? "Go to" : moving(b) ? "Moving around" : "Actions",
       run: () => void b.run(),
     })),
   ...(searching() ? [{ name: isSaved() ? "Forget this search" : "Save this search", group: "Actions", run: toggleSaved }] : []),
@@ -305,7 +310,7 @@ export const commands = (all: Binding[]): Command[] => [
       ]
     : []),
   ...fromNowOn().map((b) => ({ ...b, group: "Actions" })),
-  ...blocking().map((b) => ({ ...b, group: "Actions" })),
+  ...blocking().map((b) => ({ ...b, group: "Actions", careful: true })),
   ...(exportable() ? [{ name: `Export ${exportName()} as mbox`, group: "Actions", run: () => void exportList() }] : []),
   { name: "Import an mbox file…", group: "Actions", run: () => void importMbox() },
   { name: "Open an .eml file…", group: "Actions", run: () => void api.pickFiles().then((p) => p[0] && setEml(p[0])) },
@@ -324,7 +329,10 @@ export const commands = (all: Binding[]): Command[] => [
               {
                 name: doneLine(d),
                 run: () =>
-                  void whereNow(d).then((row) => (row ? open(row, false) : showToast("That mail is no longer here", []))),
+                  void whereNow(d).then((row) => {
+                    if (row) return open(row, false);
+                    showToast("That mail is no longer here", []);
+                  }),
               },
               ...(d.from ? [{ name: `Put back in the Inbox: ${d.rows.length === 1 ? d.rows[0].subject || "no subject" : `${d.rows.length} conversations`}`, run: () => void putBack(d).then(() => (showToast("Back in the Inbox", []), load())) }] : []),
             ]),
@@ -379,14 +387,19 @@ export const commands = (all: Binding[]): Command[] => [
   },
   { name: "Settings", keys: keyLabel("Ctrl+,"), group: "Settings", run: () => setSettingsOpen("Appearance") },
   { name: "Who fills your inbox", group: "Settings", run: () => setSettingsOpen("Senders") },
+  { name: hasCalendars() ? "Choose your calendars" : "Connect Google Calendar", group: "Settings", run: () => setSettingsOpen("Calendars") },
   ...(openRow() && openMuted() ? [{ name: "Unmute conversation", group: "Actions", run: () => void unmute() }] : []),
   { name: "Add account", group: "Accounts", run: () => setSetup(true) },
   ...(problems().length || late().length
     ? [{ name: problems().length ? "Review changes that didn't go through" : "Review changes waiting to go out", run: () => setReviewing(true) }]
     : []),
-  ...folders().map((f) => ({
-    group: "Go to",
-    name: `Go to ${ROLE_NAMES[f.role] ?? f.name} — ${accounts().find((a) => a.id === f.accountId)?.email ?? ""}`,
-    run: () => go({ folder: f.id }),
-  })),
+  // With one account, the folders its keys already go to are not said twice.
+  ...folders()
+    .filter((f) => accounts().length > 1 || !["inbox", "sent", "drafts", "archive", "all", "junk"].includes(f.role))
+    .map((f) => ({
+      group: "Go to",
+      name: `Go to ${ROLE_NAMES[f.role] ?? f.name}`,
+      detail: accounts().length > 1 ? accounts().find((a) => a.id === f.accountId)?.email : undefined,
+      run: () => go({ folder: f.id }),
+    })),
 ];

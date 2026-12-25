@@ -4,7 +4,17 @@ import { ACTION_WORDS } from "./mailview";
 // person, codes to copy and its links. Found on this computer from the message's own words; nothing is sent.
 // English and Bosnian/Croatian/Serbian words, as that is the mail Tern sees most; anything not found is left out.
 
-export type When = { at: number; end: number | null; allDay: boolean };
+export type When = {
+  at: number;
+  end: number | null;
+  allDay: boolean;
+  /** Something is wanted by then: the sentence that says so ("They need our answer by Friday."). */
+  by?: string;
+  /** The words in it that name the day: "by Friday". */
+  words?: string;
+  /** What is due that day, for a bill: "€19.00 due". */
+  due?: string;
+};
 export type Code = { label: string; value: string };
 export type Link = { text: string; href: string; host: string };
 export type Facts = { when: When | null; where: string | null; asks: string[]; codes: Code[]; links: Link[] };
@@ -24,6 +34,13 @@ const WEEKDAYS: [RegExp, number][] = [
 ];
 // "14:30", "14.30", "3pm"; not the "20.10" of a date like 20.10.2026.
 const TIME = /(?<![\d.])([01]?\d|2[0-3])[:.]([0-5]\d)(?!\d|\.\d)(?:\s*(am|pm))?|\b(1[0-2]|[1-9])\s?(am|pm)\b/gi;
+// "€19.00" and "19.00 KM" are prices, "Total: 19.00" too (idea 151).
+const MONEY = "[$€£¥]|(?<!\\p{L})(?:eur|usd|gbp|chf|bam|km|kn|rsd|nok|sek|dkk|kr)(?!\\p{L})";
+const PRICE_BEFORE = new RegExp(`(?:${MONEY}|(?:total|amount|price|iznos|cijena|ukupno)(?!\\p{L})[^.\\n]{0,12})\\s?$`, "iu");
+const PRICE_AFTER = new RegExp(`^\\s?(?:${MONEY}|%)`, "iu");
+/** The times a text says, without its prices. */
+const timesIn = (text: string) =>
+  [...text.matchAll(TIME)].filter((m) => !PRICE_BEFORE.test(text.slice(Math.max(0, m.index - 24), m.index)) && !PRICE_AFTER.test(text.slice(m.index + m[0].length)));
 const RANGE = /^\s*(?:-|–|—|to|until|till|do|in)?\s*$/i;
 
 function monthOf(word: string): number {
@@ -65,12 +82,17 @@ function findWeekday(text: string, sent: Date): Found | null {
     const day = WEEKDAYS.find(([re]) => re.test(m[1].toLowerCase()))?.[1];
     if (day === undefined) continue;
     const after = text.slice(m.index! + m[0].length, m.index! + m[0].length + 24);
-    if (!new RegExp(TIME.source, "i").test(after)) continue;
-    const d = new Date(startOf(sent));
-    d.setDate(d.getDate() + ((day - d.getDay() + 7) % 7 || 7));
-    return { date: d, index: m.index!, end: m.index! + m[0].length };
+    if (!timesIn(after).length) continue;
+    return { date: nextWeekday(day, sent), index: m.index!, end: m.index! + m[0].length };
   }
   return null;
+}
+
+/** The first such day after `sent`: said on a Friday, "Friday" is in a week. */
+function nextWeekday(day: number, sent: Date): Date {
+  const d = new Date(startOf(sent));
+  d.setDate(d.getDate() + ((day - d.getDay() + 7) % 7 || 7));
+  return d;
 }
 
 function startOf(d: Date): number {
@@ -86,11 +108,96 @@ function minutesOf(m: RegExpMatchArray): number {
   return h * 60 + mins;
 }
 
-/** The first day the mail names, from the day it was sent on, with the times said near it. */
-export const findWhen = (text: string, sentSeconds: number): When | null => findWhenSaid(text, sentSeconds)?.when ?? null;
+type Said = { when: When; said: string; index: number };
 
-/** That day, and where the mail's words say it: `said` is "Friday 1 January, 10:00 to 16:00", from `index` on. */
-export function findWhenSaid(text: string, sentSeconds: number): { when: When; said: string; index: number } | null {
+/** The day a mail is about: what is wanted by when, if that is still ahead of `now` (idea 154), else the first day it
+ * names. */
+export const findWhen = (text: string, sentSeconds: number, now = sentSeconds): When | null => findWhenSaid(text, sentSeconds, now)?.when ?? null;
+
+/** That day, and where the mail's words say it: `said` is "by Friday", from `index` on. */
+export function findWhenSaid(text: string, sentSeconds: number, now = sentSeconds): Said | null {
+  const wanted = findDeadline(text, sentSeconds);
+  return wanted && wanted.when.at + 86_400 > now ? wanted : findDaySaid(text, sentSeconds);
+}
+
+const WORD_BEFORE = "(?<![\\p{L}\\p{N}])";
+// What comes before a deadline's day: "by Friday", "no later than 8 January", "due on", "do petka", "rok je".
+const WANTED = new RegExp(
+  `${WORD_BEFORE}(?:by|before|no(?:t)? later than|due(?: date)?(?: on| by)?|deadline(?: is)?|(?:hold|held|valid|offer|reserved)[^.?!\\n]{0,24} until|need(?:s|ed)?\\s+(?!to\\s)[^.?!\\n]{0,40}?(?=\\s+(?:on |for |this |next )?(?:to(?:day|night|morrow)|end of|mon|tue|wed|thu|fri|sat|sun|\\d{1,2}\\s\\p{L}{3}))|najkasnije(?: do)?|do|prije|rok(?: je| za[^.?!\\n]{0,24} je)?)\\s*:?\\s+(?:the |on |for |this |next |ov[eo]g? |kraja? )?`,
+  "giu",
+);
+const SOON = /^(end of (?:the |this )?(?:day|week|month)|today|tonight|tomorrow|danas|večeras|veceras|sutra|sedmice|tjedna|mjeseca)(?![\p{L}\p{N}])/iu;
+const WEEKDAY_FIRST = /^(mon|tue|wed|thu|fri|sat|sun|ponedjelj|utor|srijed|četvrt|cetvrt|petak|petk|subot|nedjelj)(?:day|s|sday|nes|nesday|rs|rsday|ur|urday|a|ak|ka|e|u|om)?(?:\.(?=\s+\d))?(?![\p{L}\p{N}])/iu;
+// "From Monday to Friday" and "away until Friday" ask for nothing.
+const NOT_WANTED = /(?<![\p{L}\p{N}])(from|od)\s+[^.?!\n]{2,24}$/iu;
+const AWAY = /(?<![\p{L}\p{N}])(out of (?:the )?office|on (?:leave|holiday|vacation)|away|closed|odmor\p{L}*|odsut\p{L}*|zatvoren\p{L}*|ne rad\p{L}*)(?![\p{L}\p{N}])/iu;
+
+/** The day standing at the very start of `text`, and how many characters say it. */
+function dayAt(text: string, sent: Date): { date: Date; length: number } | null {
+  const from = startOf(sent);
+  const plus = (days: number) => new Date(new Date(from).setDate(sent.getDate() + days));
+  const soon = SOON.exec(text);
+  if (soon) {
+    const word = soon[1].toLowerCase();
+    const date = /week|sedmice|tjedna/.test(word)
+      ? nextWeekday(5, plus(-1))
+      : /month|mjeseca/.test(word)
+        ? new Date(sent.getFullYear(), sent.getMonth() + 1, 0)
+        : plus(/^(tomorrow|sutra)/.test(word) ? 1 : 0);
+    return { date, length: soon[0].length };
+  }
+  const weekday = WEEKDAY_FIRST.exec(text);
+  // "Friday 18 December": the date has the word, the weekday is said with it.
+  const skipped = weekday ? weekday[0].length + (/^,?\s+(?:the )?/.exec(text.slice(weekday[0].length))?.[0].length ?? 0) : 0;
+  const rest = text.slice(skipped, skipped + 40);
+  const dated = findDay(rest, sent);
+  if (dated && dated.index === 0) return { date: dated.date, length: skipped + dated.end };
+  const day = weekday && WEEKDAYS.find(([re]) => re.test(weekday[1].toLowerCase()))?.[1];
+  return weekday && day != null ? { date: nextWeekday(day, sent), length: weekday[0].length } : null;
+}
+
+/** The first thing wanted by a day: "They need our answer by Friday", "Rok je 5. januar". */
+export function findDeadline(text: string, sentSeconds: number): Said | null {
+  const sent = new Date(sentSeconds * 1000);
+  for (const m of text.matchAll(WANTED)) {
+    const at = m.index + m[0].length;
+    const day = dayAt(text.slice(at, at + 60), sent);
+    if (!day || day.date.getTime() < startOf(sent)) continue;
+    const start = Math.max(...[".", "?", "!", "\n"].map((c) => lastEnd(text, c, m.index)));
+    const sentence = text.slice(start, sentenceEnd(text, at + day.length)).replace(/\s+/g, " ").trim();
+    if (NOT_WANTED.test(text.slice(start, m.index)) || AWAY.test(sentence)) continue;
+    // Only a time that follows on: "by Friday at 17:00".
+    const next = /^,?\s*(?:at |u |before )?/i.exec(text.slice(at + day.length))![0].length;
+    const time = timesIn(text.slice(at + day.length + next, at + day.length + next + 12)).find((t) => t.index === 0);
+    const when = new Date(day.date);
+    if (time) when.setMinutes(minutesOf(time));
+    const end = at + day.length + (time ? next + time[0].length : 0);
+    // Said in short: "by Friday", not all of "need our answer by Friday".
+    const cue = /(?<!\S)(?:no(?:t)? later than|by|before|until|najkasnije do|do|prije)\s+(?:\S+\s+)?$/iu.exec(m[0]);
+    const index = m.index + (cue?.index ?? 0);
+    return { when: { at: when.getTime() / 1000, end: null, allDay: !time, by: sentence.slice(0, 220), words: text.slice(index, end).replace(/\s+/g, " ") }, said: text.slice(index, end), index };
+  }
+  return null;
+}
+
+/** Where the sentence holding `index` starts, by one kind of ending; a full stop inside a number or a date ends none. */
+function lastEnd(text: string, mark: string, index: number): number {
+  for (let i = text.lastIndexOf(mark, index - 1); i >= 0; i = i ? text.lastIndexOf(mark, i - 1) : -1) {
+    const next = /^\s+(\S)/.exec(text.slice(i + 1, i + 8))?.[1];
+    // "5. januar" goes on; "at 14:00. They need" does not.
+    if (mark === "\n" || (next && !(/\d/.test(text[i - 1] ?? "") && /\p{Ll}/u.test(next)))) return i + 1;
+  }
+  return 0;
+}
+
+const sentenceEnd = (text: string, from: number) => {
+  const m = /[.?!](?=\s|$)|\n/.exec(text.slice(from));
+  return m ? from + m.index + (m[0] === "\n" ? 0 : 1) : text.length;
+};
+
+/** The first day the mail names, from the day it was sent on, with the times said near it: `said` is "Friday 1 January,
+ * 10:00 to 16:00". */
+export function findDaySaid(text: string, sentSeconds: number): Said | null {
   const sent = new Date(sentSeconds * 1000);
   const day = findDay(text, sent) ?? findWeekday(text, sent);
   if (!day) return null;
@@ -105,7 +212,7 @@ export function findWhenSaid(text: string, sentSeconds: number): { when: When; s
   // Times in the same stretch of text: up to 60 characters either side of the day.
   const from = Math.max(0, day.index - 60);
   const near = text.slice(from, day.end + 60);
-  const times = [...near.matchAll(TIME)];
+  const times = timesIn(near);
   const at = new Date(day.date);
   if (!times.length) return said({ at: at.getTime() / 1000, end: null, allDay: true }, day.end);
   const first = times[0];
@@ -239,7 +346,7 @@ export function findLinks(html: string | null, text: string, limit = 6): Link[] 
 /** Everything the column shows for one message. `text` is its new words only (no quote, no signature). */
 export function factsOf(text: string, html: string | null, sentSeconds: number, linkLimit = 6): Facts {
   return {
-    when: findWhen(text, sentSeconds),
+    when: findWhen(text, sentSeconds, Date.now() / 1000),
     where: findWhere(text),
     asks: findAsks(text),
     codes: findCodes(text),

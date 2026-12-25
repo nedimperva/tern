@@ -5,7 +5,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Sh
 import { api, type MessageRow, type Rule, type RuleCatch } from "../api";
 import { accountOf, folderName } from "../app/actions";
 import { load } from "../app/list";
-import { accounts, folders } from "../app/state";
+import { accounts, folders, setRulesTick } from "../app/state";
 import { showToast } from "../app/toast";
 import { when } from "../listDays";
 import { commonWord } from "../rules";
@@ -14,13 +14,14 @@ import { Icon } from "./Icon";
 
 const SHOWN = 4;
 
-export function RuleDialog(props: { mail: MessageRow; onClose: () => void }) {
+export function RuleDialog(props: { mail: MessageRow; /** The rule to change; else a new one. */ rule?: Rule; onClose: () => void }) {
   const m = props.mail;
+  const old = props.rule;
   const sender = m.fromAddr.toLowerCase();
   const domain = sender.split("@")[1];
   const places = folders().filter((f) => f.accountId === m.accountId && ["other", "label"].includes(f.role));
   const archives = folders().some((f) => f.accountId === m.accountId && ["archive", "all"].includes(f.role));
-  const [rule, setRule] = createSignal<Rule>({
+  const [rule, setRule] = createSignal<Rule>(old ?? {
     id: 0, accountId: m.accountId, from: sender, subject: "", to: "", attachment: false,
     place: archives ? "archive" : "inbox", read: false, star: false, created: 0,
   });
@@ -39,6 +40,7 @@ export function RuleDialog(props: { mail: MessageRow; onClose: () => void }) {
 
   // The sentence starts from this mail: its sender, and the word their subjects share.
   onMount(async () => {
+    if (old) return;
     try {
       const other = (await api.tryRule(rule())).newest.filter((r) => r.id !== m.id).map((r) => r.subject);
       if (!rule().subject) set({ subject: commonWord(m.subject, other) });
@@ -80,14 +82,34 @@ export function RuleDialog(props: { mail: MessageRow; onClose: () => void }) {
     setBusy(true);
     try {
       const ids = now() ? (caught()?.inbox ?? []) : [];
-      const [id, done] = await api.addRule({ ...rule(), subject: rule().subject.trim() }, ids);
+      if (old) await api.removeRule(old.id);
+      const [id, done] = await api.addRule({ ...rule(), id: 0, subject: rule().subject.trim() }, ids);
       props.onClose();
-      const off = () => api.removeRule(id);
-      showToast("This rule is on", done.token, off, done.token.length ? undefined : async () => void (await off()));
+      setRulesTick((n) => n + 1);
+      const off = async () => {
+        await api.removeRule(id);
+        if (old) await api.addRule(old, []);
+        setRulesTick((n) => n + 1);
+      };
+      showToast(old ? "The rule is changed" : "This rule is on", done.token, off, done.token.length ? undefined : async () => void (await off()));
       void load();
     } catch (e) {
       setError(String(e));
       setBusy(false);
+    }
+  };
+  /** Off, with its undo; the mail it sorted stays where it is. */
+  const turnOff = async () => {
+    try {
+      await api.removeRule(old!.id);
+      props.onClose();
+      setRulesTick((n) => n + 1);
+      showToast("The rule is off", [], undefined, async () => {
+        await api.addRule(old!, []);
+        setRulesTick((n) => n + 1);
+      });
+    } catch (e) {
+      setError(String(e));
     }
   };
   const onKey = (e: KeyboardEvent) => {
@@ -103,7 +125,7 @@ export function RuleDialog(props: { mail: MessageRow; onClose: () => void }) {
     <div class="overlay" onMouseDown={(e) => e.target === e.currentTarget && props.onClose()} onKeyDown={onKey}>
       <div class="rule-dialog" role="dialog" aria-modal="true" aria-labelledby="rule-title">
         <header>
-          <h1 id="rule-title">From now on</h1>
+          <h1 id="rule-title">{old ? "Change the rule" : "From now on"}</h1>
           <button type="button" class="icon-button" onClick={props.onClose} title="Close (Esc)" aria-label="Close">
             <Icon name="x" size={15} />
           </button>
@@ -213,7 +235,7 @@ export function RuleDialog(props: { mail: MessageRow; onClose: () => void }) {
                   <Show when={c().inbox.length && does()}>
                     <label class="now">
                       <input type="checkbox" checked={now()} onChange={(e) => setNow(e.currentTarget.checked)} />
-                      {`${rule().place === "inbox" ? "Do this to" : rule().place === "archive" ? "Archive" : "Move"} the ${c().inbox.length === 1 ? "one" : c().inbox.length.toLocaleString()} in the inbox now too`}
+                      {`${rule().place === "inbox" ? "Do this to" : rule().place === "archive" ? "Mark" : "Move"} the ${c().inbox.length === 1 ? "one" : c().inbox.length.toLocaleString()} in the inbox now${rule().place === "archive" ? " done" : ""} too`}
                     </label>
                   </Show>
                 </>
@@ -233,11 +255,16 @@ export function RuleDialog(props: { mail: MessageRow; onClose: () => void }) {
             <br />
             Every rule is listed in Settings, Senders.
           </p>
+          <Show when={old}>
+            <button type="button" class="word" onClick={() => void turnOff()}>
+              Turn it off
+            </button>
+          </Show>
           <button type="button" class="word" onClick={props.onClose}>
             Cancel
           </button>
           <button type="button" class="primary" disabled={busy() || !does() || !narrows()} onClick={() => void save()}>
-            Turn it on
+            {old ? "Save" : "Turn it on"}
           </button>
         </footer>
       </div>

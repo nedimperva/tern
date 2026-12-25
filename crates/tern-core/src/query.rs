@@ -2,7 +2,8 @@
 //!
 //! Plain words match subject, sender and body as prefixes ("inv acme" finds "Invoice from ACME"); `"exact phrase"`
 //! matches as written; `OR` between words takes either. Filters narrow by fields: `from:` `to:` `cc:` `subject:`
-//! (`me` means the account's own address), `is:unread|read|starred|unstarred|marked|snoozed`,
+//! (`me` means the account's own address), `with:` anyone the mail went to or came from,
+//! `is:unread|read|starred|unstarred|marked|snoozed`,
 //! `has:attachment|note`, `filename:` (an attached file's name),
 //! `in:inbox|archive|sent|drafts|trash|spam|<folder>` (`label:` is the same), `before:`/`after:` a date
 //! (YYYY-MM-DD, from local midnight), `newer_than:`/`older_than:` 3d 2w 6m 1y, `larger:`/`smaller:` 500k 5m. A leading `-` excludes.
@@ -172,6 +173,8 @@ fn filter(key: &str, value: &str, now: i64, midnight: fn(i64) -> i64, q: &mut Ve
         "from" => address(&["m.from_addr", "m.from_name"], value, q),
         "to" => address(&["m.to_addrs"], value, q),
         "cc" => address(&["m.cc_addrs"], value, q),
+        // Both ways: what they wrote and what they were sent.
+        "with" => address(&["m.from_addr", "m.from_name", "m.to_addrs", "m.cc_addrs"], value, q),
         "subject" => {
             push(Value::Text(lower));
             "instr(lower(m.subject), ?) > 0".into()

@@ -1,6 +1,6 @@
 # Sprint 9 — Calendar v1 (CalDAV)
 
-**Status:** todo
+**Status:** in progress (a read-only Google slice is built)
 
 ## Delivery scope
 
@@ -26,6 +26,11 @@ Built ahead of the calendar (2026-12-23, branch `sprint/05-next-ideas`): the RSV
 invitation in a mail shows as a card with Yes, Maybe and No (`src/invite.ts`, `InviteCard.tsx`), and the answer goes out
 through the outbox as a `METHOD:REPLY` part. What else is on that day comes from the mail, not a calendar. Not yet
 answered to a real organiser (Google, Outlook).
+
+Built 2026-12-25 (branch `claude/project-thread-p08aa5`, the owner's ask: "real google calendar with my selected
+calendars so when showing i know all stuff not just from mail"): Google Calendar, read only, with a switch per
+calendar. Events show in Coming up, the morning, beside an invitation, in the brief and in the snooze calendar. See
+Decisions.
 
 ## Tasks
 
@@ -60,8 +65,23 @@ Share availability, week view, quick-create NLP (use a form).
 
 ## Decisions
 
-_None yet._
+- **Google's own Calendar API, not CalDAV, for this slice** (2026-12-25). Google's CalDAV wants the full `calendar`
+  scope; the API has two narrow read-only ones, and gives repeated events already expanded. CalDAV stays the plan for
+  other providers and for writing.
+- **A consent of its own.** The mail sign-in never asks for calendars, and someone whose mail is elsewhere can connect
+  one. Tokens are in the keyring as `calendar/<address>/oauth`. Disconnect does not revoke at Google: that would end the
+  mail's sign-in too, as both are the same client.
+- **A window read again, no sync token.** Every ten minutes, on opening Coming up, and on focus when long ago: from
+  yesterday to 400 days ahead, one request per calendar. A sync token cannot be combined with a time window. Written
+  only when something differs.
+- **Schema 41**: `calendar_accounts`, `calendars` (with the tick), `calendar_events` (instances, times in Unix seconds;
+  an all-day event as its day's midnight in UTC). Unticking deletes the events.
+- **One line for one thing** (`src/calendars.ts`): an invitation and its event by UID; a plan or a booking read in a
+  mail and an event at the same time that share a word of their name. The mail's line stays, with the calendar's
+  colour. A calendar that says otherwise than an older invitation is believed.
+- Not read: descriptions, other guests, working locations. Not shown: what the person declined.
 
 ## Log
 
-_No sessions yet._
+- 2026-12-25: the read-only Google slice above. Tested against a stand-in server only: no Google account was reachable
+  from the session, so the owner's first sign-in is the first real one.

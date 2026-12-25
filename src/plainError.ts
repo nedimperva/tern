@@ -6,8 +6,10 @@ export function plainError(raw: string): { said: string; code: string } {
   const enhanced = /\b([45]\.\d{1,3}\.\d{1,3})\b/.exec(raw)?.[1] ?? "";
   const code = [reply, enhanced].filter(Boolean).join(" ");
   const said = (s: string) => ({ said: s, code });
+  // The engine says a refused certificate in full already.
+  if (/^the certificate (of|at) /.test(t)) return { said: raw.endsWith(".") ? raw : `${raw}.`, code: "" };
   if (/no such user|user unknown|recipient address rejected|unknown recipient|mailbox unavailable|does not exist|5\.1\.1/.test(t))
-    return said("The server says there is no such address. Check who it goes to, then send it again.");
+    return said("The server says there is no such address.");
   if (/mailbox full|over quota|quota exceeded|5\.2\.2/.test(t)) return said("The person's mailbox is full. Try again later.");
   if (/too large|size exceeds|message size|5\.3\.4/.test(t)) return said("The message is too large for the server. Send the files another way.");
   if (/spam|policy|blocked|5\.7\.1|blacklist|blocklist/.test(t)) return said("The server refused it as possible spam, or against its rules.");

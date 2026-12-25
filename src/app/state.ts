@@ -9,6 +9,7 @@ import type {
   MessageRow,
   OutboxProblem,
   OutboxWaiting,
+  Rule,
   Signature,
   SyncProgress,
   SyncState,
@@ -16,6 +17,7 @@ import type {
   ThreadMessage,
   ThreadRow,
 } from "../api";
+import type { Certificate } from "../certificate";
 import type { ComposeInit } from "../components/Compose";
 import type { Context } from "../keys";
 import { deck, screen } from "../day";
@@ -26,11 +28,15 @@ export const [accounts, setAccounts] = createSignal<Account[]>([]);
 // Every account's signatures, for compose; read again when settings close.
 export const [signatures, setSignatures] = createSignal<Signature[]>([]);
 export const [syncStates, setSyncStates] = createSignal<Record<number, SyncState>>({});
+/** The refused certificate behind an account's "certificate" state. */
+export const [certificates, setCertificates] = createSignal<Record<number, Certificate | null>>({});
 export const [progress, setProgress] = createSignal<SyncProgress[]>([]);
 export const [folders, setFolders] = createSignal<Folder[]>([]);
 export const [splitUnread, setSplitUnread] = createSignal<[number, number]>([0, 0]);
 /** Conversations waiting in New people (the screener). */
 export const [newPeople, setNewPeople] = createSignal(0);
+/** Snoozed conversations and the Read later shelf, for the sidebar (idea 159). */
+export const [putAway, setPutAway] = createSignal<[number, number]>([0, 0]);
 export const [problems, setProblems] = createSignal<OutboxProblem[]>([]);
 export const [waiting, setWaiting] = createSignal<OutboxWaiting[]>([]);
 export const [ready, setReady] = createSignal(false);
@@ -147,10 +153,13 @@ export const context = (): Context => (openRow() ? "conversation" : "list");
 /** The keyboard is somewhere in the reply under the conversation (or its AI sidebar). Only then does the reply take
  * the keys: clicked away from, the conversation's and the list's keys work again (owner, 2026-11-02). */
 const replyFocused = () => !!document.activeElement?.closest(".inline-reply, .ai-side");
-/** Something is over the list and takes the keys. */
-export const dialog = () =>
+const overAll = () =>
   screen() || deck() !== null || reviewing() || palette() || sheet() || settingsOpen() !== null || (compose() !== null && !composeMin() && (!compose()!.inline || replyFocused())) || setup() || rail() || snoozing() !== null || labeling() !== null ||
-  viewing() !== null || askingMail() || toolScreen() !== null || eml() !== null || ruleFor() !== null;
+  viewing() !== null || askingMail() || eml() !== null || ruleFor() !== null;
+/** Something is over the list and takes the keys. */
+export const dialog = () => overAll() || toolScreen() !== null;
+/** The screen shown is this one, with nothing open over it: the keys are its. */
+export const hasKeys = (place: Place) => toolScreen() === place && !overAll() && !document.querySelector(".sync-panel");
 export const searching = () => query().trim() !== "";
 /** All files (`g f`, idea 108), Paper trail (`g $`, idea 115), Waiting (`g w`) or Coming up (`g c`): a screen in the place of the list and the open
  * mail, which stay as they were behind it. One at a time. */
@@ -159,10 +168,20 @@ export const filesOpen = () => toolScreen() === "files";
 export const paperOpen = () => toolScreen() === "paper";
 export const setFilesOpen = (on: boolean) => setToolScreen(on ? "files" : null);
 export const setPaperOpen = (on: boolean) => setToolScreen(on ? "paper" : null);
+/** Where the open mail was opened from, when it was one of these screens (idea 156): Esc goes back there, to the same
+ * row, and not to the inbox. The screen waits behind the mail until then. */
+export type Place = "files" | "paper" | "waiting" | "coming" | "morning";
+export const [cameFrom, setCameFrom] = createSignal<{ place: Place; thread: string } | null>(null);
+/** A screen is up, or waits behind a mail opened from it. */
+export const kept = (place: Place) => toolScreen() === place || cameFrom()?.place === place;
+/** The screen was opened from the morning, and Esc goes back there. */
+export const [fromMorning, setFromMorning] = createSignal(false);
 /** Counts changes to the mail, for the screens that read more than the list (Waiting, Coming up). */
 export const [mailTick, setMailTick] = createSignal(0);
-/** "From now on" is open, starting from this mail. */
-export const [ruleFor, setRuleFor] = createSignal<MessageRow | null>(null);
+/** "From now on" is open, starting from this mail, or changing the `rule` that already sorts it. */
+export const [ruleFor, setRuleFor] = createSignal<{ mail: MessageRow; rule?: Rule } | null>(null);
+/** Counts changes to the rules, for what shows them beside a mail. */
+export const [rulesTick, setRulesTick] = createSignal(0);
 /** A `.eml` file being shown (idea 132), by path. */
 export const [eml, setEml] = createSignal<string | null>(null);
 /** Ask your mail is open (`A`, package 17 F). */

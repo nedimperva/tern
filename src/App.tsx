@@ -23,13 +23,13 @@ import { DayDeck } from "./components/DayDeck";
 import { DayScreen } from "./components/DayScreen";
 import { timeKey } from "./perf";
 import { loadSettings, settings } from "./settings";
-import { closeScreen, deck, screen, start, startDay } from "./day";
+import { deck, screen, start, startDay } from "./day";
 import { keyHandler } from "./keys";
 import { noteKey, watchClicks } from "./coach";
 import { hitWords } from "./hits";
 import { act, discardProblem, setAimed, isMine, label, labelsOf, onShelf, shelve, snoozeThen, snoozeUntil, targets } from "./app/actions";
 import { bindings as allBindings, commands as allCommands, menu } from "./app/bindings";
-import { close, open as openConversation, toggleMessage, watchConversation } from "./app/conversation";
+import { close, open as openConversation, openFrom, screenFromMorning, toggleMessage, watchConversation } from "./app/conversation";
 import {
   composeClosed,
   composeDiscarded,
@@ -40,13 +40,17 @@ import {
   reply,
   replyToMail,
   respond,
-  resume,
+  editProblem,
   send,
   watchCompose,
 } from "./app/composing";
-import { closeDeck, deckRows, doneUpdates, firstName, runDeck, runOlder } from "./app/deck";
+import { needRows, setComingAt, watchAhead } from "./app/ahead";
+import { anythingWaits, closeDeck, deckRows, doneUpdates, firstName, runDeck, runOlder } from "./app/deck";
 import { forgetSearch, isTarget, go, loadSignatures, onChange, readProgress, refresh, runSearch, watchList } from "./app/list";
+import { findFor, forThis } from "./app/finding";
+import { reminding, remindIfQuiet, setReminding } from "./app/settled";
 import { checkTodoist } from "./app/tasks";
+import { watchCalendars } from "./app/calendars";
 import { companionColumn, panes, split, withCompanion } from "./app/panes";
 import { asRow, keyOf } from "./app/rows";
 import {
@@ -75,8 +79,10 @@ import {
   searching,
   settingsOpen,
   aiSide,
+  certificates,
   setAccounts,
   setAiSlot,
+  setCertificates,
   setComposeMin,
   setIdle,
   setLabeling,
@@ -104,11 +110,9 @@ import {
   toggleCompanion,
   viewing,
   askingMail,
-  filesOpen,
-  paperOpen,
+  kept,
   ruleFor,
   setRuleFor,
-  setToolScreen,
   toolScreen,
   eml,
   setEml,
@@ -154,7 +158,7 @@ export default function App() {
       <Show when={ruleFor()}>
         {(m) => (
           <Suspense>
-            <RuleDialog mail={m()} onClose={() => setRuleFor(null)} />
+            <RuleDialog mail={m().mail} rule={m().rule} onClose={() => setRuleFor(null)} />
           </Suspense>
         )}
       </Show>
@@ -215,10 +219,11 @@ function Main() {
   watchConversation();
   watchCompose();
   watchStatus();
+  watchAhead();
 
   const hits = createMemo(() => (searching() ? hitWords(query()) : undefined));
   /** Conversations that need the person, for the dot in their rows. */
-  const needsYou = createMemo(() => new Set((start()?.needYou ?? []).map(keyOf)));
+  const needsYou = createMemo(() => new Set(needRows().map(keyOf)));
   const bindings = createMemo(allBindings);
   const commands = createMemo(() => allCommands(bindings()));
   // No command by those words: search the mail for them, or ask about them where Ask your mail is on.
@@ -231,13 +236,19 @@ function Main() {
 
   onMount(() => {
     void api.syncProgress().then(setProgress, () => {});
-    api.onSyncState((id, state) => {
-      setSyncStates({ ...syncStates(), [id]: state });
+    api.onSyncState((id, report) => {
+      batch(() => {
+        setCertificates({ ...certificates(), [id]: report.certificate });
+        setSyncStates({ ...syncStates(), [id]: report.state });
+      });
       readProgress();
       // A lost connection can put work back in the queue without a mail change.
       void api.waiting().then(setWaiting);
     });
-    void api.syncStates().then((s) => setSyncStates({ ...s, ...syncStates() }));
+    void api.syncStates().then((s) => {
+      const of = <K extends "state" | "certificate">(key: K) => Object.fromEntries(Object.entries(s).map(([id, r]) => [id, r[key]])) as Record<number, (typeof s)[number][K]>;
+      batch(() => (setCertificates({ ...of("certificate"), ...certificates() }), setSyncStates({ ...of("state"), ...syncStates() })));
+    });
     api.onChange(onChange);
     const onResize = () => setWidth(window.innerWidth);
     window.addEventListener("resize", onResize);
@@ -248,9 +259,10 @@ function Main() {
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     onCleanup(() => (window.removeEventListener("online", onOnline), window.removeEventListener("offline", onOffline)));
-    void loadSettings().then(startDay);
+    void loadSettings().then(() => startDay(anythingWaits));
     void refresh();
     checkTodoist();
+    watchCalendars();
     // The tray, the system's links and notifications. Closing the window leaves Tern in the tray unless turned off.
     api.keepRunningWhen(() => settings.background);
     api.onDesktop({
@@ -301,26 +313,27 @@ function Main() {
         split: split(),
         full: openRow() !== null && !split(),
         "with-companion": withCompanion(),
-        // Files or Paper trail: the list and the open mail stay behind it as they were, scrolled where they were.
+        // Files, Waiting and the like: the list and the open mail stay behind them as they were, and they stay behind
+        // a mail opened from them.
         "on-screen": toolScreen() !== null,
       }}
     >
-      <Show when={filesOpen()}>
+      <Show when={kept("files")}>
         <Suspense>
           <FilesScreen />
         </Suspense>
       </Show>
-      <Show when={paperOpen()}>
+      <Show when={kept("paper")}>
         <Suspense>
           <PaperScreen />
         </Suspense>
       </Show>
-      <Show when={toolScreen() === "waiting"}>
+      <Show when={kept("waiting")}>
         <Suspense>
           <WaitingScreen />
         </Suspense>
       </Show>
-      <Show when={toolScreen() === "coming"}>
+      <Show when={kept("coming")}>
         <Suspense>
           <ComingScreen />
         </Suspense>
@@ -399,7 +412,7 @@ function Main() {
           waiting={[...held(), ...late()]}
           scheduled={scheduled()}
           onSendNow={(id) => void api.sendNow(id).then(() => refresh())}
-          offline={!online() || Object.values(syncStates()).includes("offline")}
+          offline={!online() || Object.values(syncStates()).some((s) => s === "offline" || s === "certificate")}
           now={clock()}
           onDiscardWaiting={(id) =>
             void api.discardWaiting(id).then((done) => {
@@ -409,7 +422,8 @@ function Main() {
           }
           onRetry={(id) => void api.retryProblem(id).then(() => refresh())}
           onDiscard={(id) => void discardProblem(id)}
-          onEdit={(id) => void api.problemToDraft(id).then((record) => (setReviewing(false), resume(record), refresh()))}
+          onEdit={(id) => void editProblem(id)}
+          onLookInSent={() => batch(() => (setReviewing(false), go({ role: "sent" })))}
           onClose={() => setReviewing(false)}
         />
       </Show>
@@ -429,13 +443,11 @@ function Main() {
         <DayScreen
           name={firstName()}
           onStart={() => runDeck("all")}
-          onWaiting={() => (closeScreen(), setToolScreen("waiting"))}
+          onWaiting={() => screenFromMorning("waiting")}
+          onComing={(key) => (setComingAt(key), screenFromMorning("coming"))}
           onOlder={() => void runOlder()}
           onDoneUpdates={() => void doneUpdates()}
-          onOpen={(row) => {
-            closeScreen();
-            void openConversation(row);
-          }}
+          onOpen={(row) => void openFrom("morning", row)}
           paused={() => compose() !== null || snoozing() !== null || palette()}
         />
       </Show>
@@ -478,9 +490,21 @@ function Main() {
             count={hit().length}
             // Several mails name several days: the usual times only.
             fromMail={hit().length === 1 ? async () => mailTimes(await api.thread(hit()[0].id)) : undefined}
-            taken={async () => (await api.listThreads({ role: "snoozed" }, null, 200)).flatMap((r) => r.snoozedUntil ?? [])}
             onPick={(due) => void snoozeUntil(due)}
             onClose={() => (snoozeThen(null), setSnoozing(null))}
+          />
+        )}
+      </Show>
+      <Show when={reminding()}>
+        {(w) => (
+          <SnoozePicker
+            count={1}
+            title="Remind me if nobody answers"
+            verb="Remind me"
+            says={(due) => `It comes back ${due} if nobody has answered`}
+            fromMail={async () => mailTimes(await api.thread(w().id))}
+            onPick={(due) => void remindIfQuiet(w(), due)}
+            onClose={() => setReminding(null)}
           />
         )}
       </Show>
@@ -498,6 +522,8 @@ function Main() {
       <Show when={palette()}>
         <CommandBar
           commands={commands()}
+          first={forThis()}
+          find={findFor}
           start={paletteStart()}
           fallback={paletteFallback}
           onClose={() => batch(() => (setPalette(false), setPaletteStart(undefined), setAimed(null)))}

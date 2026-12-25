@@ -2,14 +2,17 @@ import { sidebarKey } from "../app/panes";
 import { createEffect, createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { go, isSaved, loadMore, searchBest, searchServer, searchTotal, serverFound, splitIndex, SPLITS, tabUnread, title, toggleSaved, toggleSelected } from "../app/list";
 import { open } from "../app/conversation";
-import { act, aimed } from "../app/actions";
+import { act, aimed, blockSender, screen } from "../app/actions";
+import { waitingFor } from "../app/ahead";
+import { labelName } from "../app/labels";
 import { bindings } from "../app/bindings";
 import { drag, startDrag } from "../app/drag";
 import { aimAt, aimDone, rowMenu } from "../app/rowMenu";
 import { PointerMenu } from "./ActionMenu";
-import { keyOf, rowKey } from "../app/rows";
+import { keyOf, withGroups } from "../app/rows";
 import { dropSearchChip, setSearchWords, splitSearch, toggleSearchFilter } from "../searchTokens";
 import {
+  putAway,
   accounts,
   docked,
   focus,
@@ -27,7 +30,7 @@ import {
   setQuery,
   setSnoozing,
 } from "../app/state";
-import { coverage, coverageShort, inboxZero, listedHere } from "../app/status";
+import { coverage, inboxZero, listedHere } from "../app/status";
 import { ROW_HEIGHTS, settings, SPLIT_ROW_EXTRA } from "../settings";
 import { colourOf, labelColour } from "../colours";
 import { hitWords } from "../hits";
@@ -36,12 +39,13 @@ import { api, type Target, type ThreadRow } from "../api";
 import { ConversationRow, participants } from "./ConversationRow";
 import { Avatar } from "./ConversationView";
 import { Icon, type IconName } from "./Icon";
+import { Chip, Ticks } from "./Filters";
 import { SelectionBar } from "./SelectionBar";
 import { SyncButton } from "./SyncButton";
 import { InboxZero } from "./InboxZero";
 import { rowId } from "../motion";
 import { VirtualList } from "./VirtualList";
-import { dayHeading } from "../listDays";
+import { backGroup, dayHeading } from "../listDays";
 
 /** The height of a day heading in the list. */
 const DAY_HEADING = 30;
@@ -131,6 +135,12 @@ export function ListPane(props: {
   /** A row's hover buttons act on that row alone, as its key would on the focused one. */
   const quick = (row: ThreadRow, what: "done" | "snooze" | "star") =>
     what === "done" ? void act("archive", [row]) : what === "snooze" ? setSnoozing([row]) : void act(row.flagged ? "unstar" : "star", [row]);
+  /** Somebody new, answered on their row (idea 174): as the keys do it to the focused one. */
+  const decide = (row: ThreadRow, what: "in" | "other" | "block") => {
+    aimAt(row);
+    void (what === "block" ? blockSender(false, row, withGroups([row])) : screen(what === "other"));
+    aimDone();
+  };
   /** A right-click's menu, where the pointer was; the menu key opens it under the focused row. */
   const [rowsMenu, setRowsMenu] = createSignal<{ x: number; y: number } | null>(null);
   const menuFor = (e: MouseEvent, row: ThreadRow) => {
@@ -166,6 +176,14 @@ export function ListPane(props: {
   const growing = () => searchFocused() || searching();
   // Day headings in the full-width list where rows run newest first by date; not in the narrow column beside a
   // conversation, search results, Snoozed (sorted by when they come back) or New people (a row per person).
+  /** How many are put away here, as the sidebar says it. */
+  const kept = () => (searching() ? 0 : role() === "snoozed" ? putAway()[0] : role() === "later" ? putAway()[1] : 0);
+  /** Snoozed mail stands under the day it returns, not the day it came. */
+  const returning = () => !searching() && role() === "snoozed";
+  const backHeading = (row: ThreadRow, above: ThreadRow | undefined) => {
+    const day = row.snoozedUntil == null ? null : backGroup(row.snoozedUntil);
+    return day && (!above?.snoozedUntil || backGroup(above.snoozedUntil) !== day) ? day : null;
+  };
   const dated = () => !props.split && !searching() && !["snoozed", "new_people", "later"].includes(role());
   /** Some row has a label, so the rows keep a column for them and every snippet stops at the same place. */
   const labelled = createMemo(() => rows().some((r) => r.labels?.length));
@@ -177,7 +195,8 @@ export function ListPane(props: {
     setQuery(dropSearchChip(query(), chip));
     searchBox.input?.focus();
   };
-  /** Filters a tap adds, each a filter the search already understands. */
+  /** Filters a tap adds, each a filter the search already understands; beside results they wait in one menu, so who,
+   * which files and which label the results share always fit (idea 170). */
   const QUICK: [string, string][] = [
     ["Unread", "is:unread"],
     ["Starred", "is:starred"],
@@ -186,6 +205,10 @@ export function ListPane(props: {
     ["Marked", "has:marks"],
     ["Sent", "in:sent"],
   ];
+  /** The filter menu's ticks: what changed goes in or out of the search, which keeps the focus where it is. */
+  const setQuick = (picked: string[]) => {
+    for (const [, token] of QUICK) if (picked.includes(token) !== chips().includes(token)) setQuery(toggleSearchFilter(query(), token));
+  };
   const toggleQuick = (token: string) => {
     setQuery(toggleSearchFilter(query(), token));
     searchBox.input?.focus();
@@ -247,7 +270,7 @@ export function ListPane(props: {
               {(l) => (
                 <button type="button" class="shared" title={`Only mail in ${l().name}`} onClick={() => toggleQuick(`in:${quoted(l().name.toLowerCase())}`)}>
                   <i class="label-dot" style={{ "--label": labelColour(l().name) }} />
-                  {l().name} <span>{count(l().count)}</span>
+                  {labelName(l().name)} <span>{count(l().count)}</span>
                 </button>
               )}
             </Show>
@@ -266,7 +289,15 @@ export function ListPane(props: {
   const Head = () => (
     <div class="list-head" classList={{ growing: growing() }}>
       <Show when={!growing()}>
-      <Show when={splitIndex() >= 0 && !searching()} fallback={<h2>{title()}</h2>}>
+        <Show
+          when={splitIndex() >= 0 && !searching()}
+          fallback={
+            <h2>
+              {title()}
+              <Show when={kept()}>{(n) => <span class="count">{n()}</span>}</Show>
+            </h2>
+          }
+        >
           <div class="splits" role="tablist" aria-label="Inbox views">
             <For each={SPLITS()}>
               {(s, i) => (
@@ -364,13 +395,13 @@ export function ListPane(props: {
             <Icon name="plus" size={17} />
           </button>
         </Show>
-        <Head />
-        <SyncButton />
+        <Show when={selection().size > 0} fallback={<Head />}>
+          <SelectionBar narrow={props.split} />
+        </Show>
+        <Show when={!selection().size}>
+          <SyncButton />
+        </Show>
       </header>
-      {/* Conversations selected: their actions take a row over the list. */}
-      <Show when={selection().size > 0}>
-        <SelectionBar />
-      </Show>
       {/* What the results share and the filters that narrow them, one row; what was searched how, and the server's
           search, end it (ui.md §4.1a). */}
       <Show when={searching() && (rows().length || partial())}>
@@ -378,42 +409,33 @@ export function ListPane(props: {
           <Show when={filtersDocked()}>
             <div class="search-chips">
               <Shared />
-              <For each={QUICK.filter(([, token]) => !chips().includes(token))}>
-                {([name, token]) => (
-                  <button type="button" title={token} onClick={() => toggleQuick(token)}>
-                    {name}
-                  </button>
-                )}
-              </For>
+              <Chip label="Filter" set={false}>
+                {() => <Ticks items={QUICK.map(([label, value]) => ({ label, value }))} picked={QUICK.map(([, t]) => t).filter((t) => chips().includes(t))} onChange={setQuick} />}
+              </Chip>
             </div>
           </Show>
           <Show when={partial()}>
-            <span class="coverage" title={coverage()}>
-              {coverageShort()}
-            </span>
-          </Show>
-          <Show when={partial()}>
-          <Show
-            when={serverFound().query === query().trim() ? serverFound() : null}
-            fallback={
-              <button type="button" class="link server-link" onClick={() => void searchServer()}>
-                <Icon name="globe" size={13} />
-                Search the server too
-              </button>
-            }
-          >
-            {(s) => (
-              <span class="server-said" role="status">
-                {s().state === "busy"
-                  ? "Searching the server…"
-                  : s().state === "error"
-                    ? `The server search didn't work: ${s().error}`
-                    : added()
-                      ? `The server found ${added() === 1 ? "1 more" : `${added()} more`}, below; their text is on its way.`
-                      : "The server found nothing more."}
-              </span>
-            )}
-          </Show>
+            <Show
+              when={serverFound().query === query().trim() ? serverFound() : null}
+              fallback={
+                <button type="button" class="link server-link" onClick={() => void searchServer()}>
+                  <Icon name="globe" size={13} />
+                  Search the server too
+                </button>
+              }
+            >
+              {(s) => (
+                <span class="server-said" role="status">
+                  {s().state === "busy"
+                    ? "Searching the server…"
+                    : s().state === "error"
+                      ? `The server search didn't work: ${s().error}`
+                      : added()
+                        ? `The server found ${added() === 1 ? "1 more" : `${added()} more`}, below; their text is on its way.`
+                        : "The server found nothing more."}
+                </span>
+              )}
+            </Show>
           </Show>
         </div>
       </Show>
@@ -427,7 +449,7 @@ export function ListPane(props: {
                 <div class="empty search-help">
                   <p>Nothing found.</p>
                   <p>
-                    Search also takes filters: <code>from:</code> <code>to:</code> <code>subject:</code> <code>is:unread</code>{" "}
+                    Search also takes filters: <code>from:</code> <code>to:</code> <code>with:</code> <code>subject:</code> <code>is:unread</code>{" "}
                     <code>is:starred</code> <code>is:marked</code> <code>has:note</code> <code>is:snoozed</code>{" "}
                     <code>has:attachment</code> <code>filename:pdf</code> <code>in:sent</code>{" "}
                     <code>before:2026-01-31</code> <code>newer_than:7d</code> <code>larger:5m</code>. Quote a
@@ -455,17 +477,22 @@ export function ListPane(props: {
           label={searching() ? `Search results for ${query()}` : title()}
           activeId={rows()[focus()] ? rowId(rows()[focus()]) : undefined}
           onEnd={loadMore}
-          heading={dated() ? (row, above) => dayHeading(row, above) : ranked() ? bestHeading : undefined}
+          heading={returning() ? backHeading : dated() ? (row, above) => dayHeading(row, above) : ranked() ? bestHeading : undefined}
           headingHeight={DAY_HEADING}
           resetKey={listed()}
+          foot={
+            <Show when={searching() ? partial() && coverage() : role() === "new_people" && "First mail from people you have never written to. Let in brings theirs to Important from now on."}>
+              {(said) => <p class="rows-foot">{said()}</p>}
+            </Show>
+          }
         >
           {(row, index) => (
             <ConversationRow
               row={row}
               focused={index() === focus()}
-              selected={selection().has(rowKey(row))}
+              selected={selection().has(keyOf(row))}
               narrow={props.split}
-              dated={dated()}
+              dated={dated() || returning()}
               needsYou={props.needsYou.has(keyOf(row))}
               hits={props.hits}
               account={accountOf(row)}
@@ -479,9 +506,12 @@ export function ListPane(props: {
                 }
               }}
               onMenu={(e) => menuFor(e, row)}
-              aimed={!!rowsMenu() && aimed()?.some((r) => rowKey(r) === rowKey(row))}
-              dragged={drag()?.rows.some((r) => rowKey(r) === rowKey(row))}
+              aimed={!!rowsMenu() && aimed()?.some((r) => keyOf(r) === keyOf(row))}
+              dragged={drag()?.rows.some((r) => keyOf(r) === keyOf(row))}
               onOpen={() => open(row)}
+              sent={role() === "sent" && !searching()}
+              unanswered={role() === "sent" && !searching() && !props.split && !!waitingFor(row)}
+              onScreen={role() === "new_people" && !searching() && !props.split && !selection().size ? (what) => decide(row, what) : undefined}
               minutes={readMinutes()?.get(row.id)}
               onQuick={props.split || selection().size > 0 || role() === "new_people" ? undefined : (what) => quick(row, what)}
             />

@@ -3,22 +3,22 @@
 
 import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
 import { api, type ThreadMessage } from "../api";
-import { accountOf, isMine, remindAt } from "../app/actions";
-import { aheadSources, answersGiven, comingFrom } from "../app/ahead";
-import { sendShort } from "../app/composing";
-import { accounts } from "../app/state";
+import { isMine, remindAt } from "../app/actions";
+import { coming } from "../app/ahead";
+import { hasCalendars } from "../app/calendars";
+import { isOn } from "../calendars";
+import { answerTo, canAnswer, CHOICES, guestName as short, isOver, sayTo } from "../app/inviting";
 import { showToast } from "../app/toast";
-import type { Coming } from "../coming";
-import { type Answer, ANSWER_SUBJECT, ANSWER_WORDS, answerFile, type Guest, hours, type Invite, readInvite } from "../invite";
+import { type Answer, type Guest, hours, type Invite, readInvite } from "../invite";
+import { clashes } from "../coming";
+import { clock, clockRange } from "../times";
 import { Avatar } from "./ConversationView";
 import { Icon } from "./Icon";
 
 const day = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" });
 const dayYear = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
-const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const SAID: Record<Answer, string> = { yes: "Coming", maybe: "Maybe", no: "Not coming" };
 const YOU: Record<Answer, string> = { yes: "You said yes.", maybe: "You said maybe.", no: "You said no." };
-const CHOICES: [Answer, string][] = [["yes", "Yes"], ["maybe", "Maybe"], ["no", "No"]];
 const GUESTS = 5;
 
 const isFile = (a: { name: string; mime: string }) => a.mime === "text/calendar" || /\.ics$/i.test(a.name);
@@ -68,68 +68,35 @@ export function InviteCard(props: { m: ThreadMessage }) {
 
 function Card(props: { m: ThreadMessage; i: Invite }) {
   const now = () => Date.now() / 1000;
-  const over = () => (props.i.end ?? props.i.at + (props.i.allDay ? 86_400 : 3600)) < now();
+  const over = () => isOver(props.i);
   const date = () => {
     const d = new Date(props.i.at * 1000);
     return (d.getFullYear() === new Date().getFullYear() || d.getTime() - Date.now() < 90 * 86_400_000 ? day : dayYear).format(d);
   };
-  const short = (g: Guest | null) => (g?.name || g?.email || "them").split(/[\s@]/)[0];
   const host = () => props.i.organizer;
-  const hosting = () => !!host() && isMine(host()!.email);
-  const me = () => {
-    const mine = props.i.guests.find((g) => isMine(g.email));
-    const account = accounts().find((a) => a.id === props.m.accountId);
-    return { email: mine?.email ?? account?.email ?? accountOf(props.m.accountId), name: account?.displayName ?? "" };
-  };
   const guests = () => {
     const rest = props.i.guests.filter((g) => g.email.toLowerCase() !== host()?.email.toLowerCase());
     return [...(host() ? [host()!] : []), ...rest];
   };
   const [all, setAll] = createSignal(false);
 
-  const [answer, setAnswer] = createSignal<Answer | null>(null);
+  const answer = () => answerTo(props.i, props.m.accountId);
   const stateOf = (g: Guest) => (isMine(g.email) ? answer() : null) ?? g.state;
   const [line, setLine] = createSignal("");
-  const [sameDay, setSameDay] = createSignal<Coming[]>([]);
-  const answerable = () => props.i.method === "request" && !!host() && !hosting() && !isMine(props.m.fromAddr) && !over();
-  createEffect(
-    on(() => [props.m.id, props.i.uid] as const, async ([id, uid]) => {
-      setAnswer(null);
-      setSameDay([]);
-      if (props.i.method === "reply" || over()) return;
-      try {
-        const given = await answersGiven();
-        if (id !== props.m.id) return;
-        // The file names an answer given elsewhere (a phone, a calendar) when an update comes.
-        setAnswer(given.get(`${props.m.accountId}:${uid}`) ?? props.i.guests.find((g) => isMine(g.email))?.state ?? null);
-        const at = new Date(props.i.at * 1000).toDateString();
-        const others = comingFrom(await aheadSources(), given).filter((c) => new Date(c.at * 1000).toDateString() === at && c.row.threadId !== props.m.threadId);
-        if (id === props.m.id) setSameDay(others);
-      } catch {
-        // The card still answers without what else is that day.
-      }
-    }),
-  );
-
-  const say = async (choice: Answer) => {
-    const before = answer();
-    const { m, i } = props;
+  // A half-written line belongs to the invitation it was written under.
+  createEffect(on(() => props.i.uid, () => setLine(""), { defer: true }));
+  /** What else the mail and the calendars name for that day. */
+  const sameDay = createMemo(() => {
+    if (props.i.method === "reply" || over()) return [];
+    const day = new Date(props.i.at * 1000);
+    // The invitation itself may stand in the calendar already.
+    return (coming() ?? []).filter((c) => isOn(c, day) && c.row?.threadId !== props.m.threadId && c.calendar?.uid !== props.i.uid);
+  });
+  const answerable = () => canAnswer(props.i, props.m.fromAddr);
+  const say = (choice: Answer) => {
     const note = line().trim();
-    const to = host()!;
-    const keep = (a: Answer | null) => (setAnswer(a), api.setInviteAnswer(m.accountId, i.uid, a));
     setLine("");
-    await keep(choice);
-    const back = () => {
-      setLine(note);
-      return keep(before);
-    };
-    const sent = await sendShort(m.id, "reply", note || ANSWER_WORDS[choice], `${short(to)} gets your ${choice}`, () => void back(), [], {
-      to: [to.name ? `${to.name.replace(/[",<>]/g, "")} <${to.email}>` : to.email],
-      cc: [],
-      subject: `${ANSWER_SUBJECT[choice]}: ${i.what}`,
-      calendar: answerFile(i, me(), choice, Math.floor(now())),
-    });
-    if (!sent) await back();
+    return sayTo(props.m, props.i, choice, note, () => setLine(note));
   };
 
   const dayBefore = () => {
@@ -138,7 +105,13 @@ function Card(props: { m: ThreadMessage; i: Invite }) {
   };
   const timeline = createMemo(() =>
     [
-      ...sameDay().map((c) => ({ at: c.allDay ? 0 : c.at, when: c.allDay ? "" : time.format(new Date(c.at * 1000)), what: c.what, note: c.from, here: false })),
+      ...sameDay().map((c) => ({
+        at: c.allDay ? 0 : c.at,
+        when: c.allDay ? "" : c.end ? clockRange(c.at, c.end) : clock(c.at),
+        what: c.what,
+        note: `${c.from}${clashes(props.i, [c]).length ? ", at the same time" : ""}`,
+        here: false,
+      })),
       { at: props.i.allDay ? 0 : props.i.at, when: hours(props.i), what: props.i.what, note: "", here: true },
     ].sort((a, b) => a.at - b.at),
   );
@@ -235,7 +208,7 @@ function Card(props: { m: ThreadMessage; i: Invite }) {
       <Show when={props.i.method !== "cancel" && !over()}>
         <div class="invite-day">
           <Show when={sameDay().length}>
-            <h3>The same day, from your mail</h3>
+            <h3>The same day, from {hasCalendars() ? "your mail and calendars" : "your mail"}</h3>
             <For each={timeline()}>
               {(s) => (
                 <div class="slot" classList={{ here: s.here }}>

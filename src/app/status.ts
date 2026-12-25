@@ -2,9 +2,11 @@
 
 import { createEffect, createSignal, onCleanup } from "solid-js";
 import type { SyncState } from "../api";
+import { certificateSaid, certificateWord } from "../certificate";
 import { markZero } from "../zero";
 import {
   accounts,
+  certificates,
   listed,
   listKey,
   online,
@@ -73,12 +75,8 @@ export const coverage = () => {
     : "Older mail without its text downloaded was searched by sender and subject only.";
 };
 
-/** The same in a few words, for the one-line search note (idea 81); the sentence above is its tooltip. */
-export const coverageShort = () => {
-  const all = progress().reduce((n, p) => n + p.messages, 0);
-  const text = progress().reduce((n, p) => n + p.withText, 0);
-  return text < all ? `text of ${Math.floor((text / all) * 100)}% here, the rest by sender and subject` : "older mail by sender and subject only";
-};
+/** The first account's certificate that was refused, if any. */
+export const badCertificate = () => accounts().flatMap((a) => (syncStates()[a.id] === "certificate" && certificates()[a.id]) || [])[0];
 
 /** One sentence for every account together, naming the account when only some are in trouble. */
 export const syncSentence = () => {
@@ -94,6 +92,9 @@ export const syncSentence = () => {
       return { text: `Google sign-in ended${several ? ` for ${refused[0]?.email}` : ""}. Sign in again in Settings (Ctrl+,).`, tone: "danger" };
     return { text: `${who} refused the password. Enter the new one in Settings (Ctrl+,).`, tone: "danger" };
   }
+  // The server is there and its certificate was refused: that is the news, not "can't connect".
+  const refusedCertificate = badCertificate();
+  if (refusedCertificate) return { text: certificateSaid(refusedCertificate), tone: "warn" };
   const unreachable = inState("offline");
   if (unreachable.length) {
     if (!online() || (several && unreachable.length === entries.length))
@@ -125,6 +126,8 @@ export const syncButton = (): { icon: "refresh" | "alert" | "pause" | "wifi-off"
       : "";
   const along = (word: string) => (waiting ? `${word} · ${waiting}` : word);
   if (sentence.text.startsWith("Offline")) return { icon: "wifi-off", label: along("Offline"), tone: "warn", turning: false };
+  const certificate = badCertificate();
+  if (certificate) return { icon: "alert", label: along(certificateWord(certificate)), tone: "warn", turning: false };
   if (sentence.text.startsWith("Can't reach")) return { icon: "wifi-off", label: along("Can't connect"), tone: "warn", turning: false };
   // Refused changes are amber, "to look at": red is kept for a sign-in that stops all sync (idea 34).
   if (waiting) return { icon: "alert", label: waiting, tone: "warn", turning: false };
@@ -150,9 +153,10 @@ const downloadShare = () => {
 export const accountStates = () =>
   accounts().map((a) => {
     const s = syncStates()[a.id];
+    const certificate = s === "certificate" ? certificates()[a.id] : null;
     const word =
-      s === "auth-failed" ? "Sign-in refused" : s === "offline" ? "Can't connect" : s === "paused" ? "Paused" : s === "connecting" ? "Connecting" : s === "syncing" ? "Syncing" : problems().some((p) => p.accountId === a.id) ? "Connected" : "Up to date";
-    const tone = s === "auth-failed" ? "danger" : s === "offline" || s === "paused" ? "warn" : s === "syncing" || s === "connecting" ? "busy" : "ok";
+      certificate ? certificateWord(certificate) : s === "auth-failed" ? "Sign-in refused" : s === "offline" ? "Can't connect" : s === "paused" ? "Paused" : s === "connecting" ? "Connecting" : s === "syncing" ? "Syncing" : problems().some((p) => p.accountId === a.id) ? "Connected" : "Up to date";
+    const tone = s === "auth-failed" ? "danger" : s === "offline" || s === "certificate" || s === "paused" ? "warn" : s === "syncing" || s === "connecting" ? "busy" : "ok";
     return { id: a.id, email: a.email, word, tone };
   });
 

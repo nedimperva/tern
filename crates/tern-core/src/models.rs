@@ -159,6 +159,8 @@ pub struct ThreadRow {
     pub follow_up: bool,
     /// Gmail labels on any of its messages, by name.
     pub labels: Vec<String>,
+    /// Who `latest` went to, by name, when the person wrote it: what Sent shows in place of "me".
+    pub sent_to: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -555,6 +557,8 @@ impl Draft {
 pub struct Contact {
     pub email: String,
     pub name: String,
+    /// The person has written to them before: compose marks an outsider only when they have not (idea 176).
+    pub written: bool,
 }
 
 /// What Tern knows about a person, for the card on their name in a conversation.

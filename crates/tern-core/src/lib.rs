@@ -4,6 +4,8 @@
 
 pub mod ai;
 pub mod backup;
+pub mod calendar;
+pub mod certificate;
 pub mod imap;
 pub mod logo;
 pub mod mailto;

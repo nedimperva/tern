@@ -5,6 +5,7 @@
 import { createSignal } from "solid-js";
 import { api, type Target, type ThreadRow } from "../api";
 import { asRow } from "./rows";
+import { clock } from "../times";
 
 export type Done = {
   text: string;
@@ -39,5 +40,4 @@ export async function putBack(d: Done) {
   setRecent(recent().filter((x) => x !== d));
 }
 
-const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-export const doneLine = (d: Done) => `${d.text} · ${clock(d.at)}`;
+export const doneLine = (d: Done) => `${d.text} · ${clock(d.at / 1000)}`;
