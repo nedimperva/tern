@@ -7,6 +7,12 @@ every release needs one here before it is tagged.
 
 ## [Unreleased]
 
+### Security
+
+- On Linux, the library Tern uses to talk to the desktop is updated for an advisory published on 2026-12-26
+  (RUSTSEC-2026-0724). Another program on your computer could make a running Tern deaf to `tern --compose` and
+  `mailto:` links until you restarted it.
+
 ## [2.9.0] - 2026-12-25
 
 Every screen reads the same mail the same way now, and your Google calendars stand beside the days your mail names. This
