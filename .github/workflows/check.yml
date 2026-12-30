@@ -63,10 +63,31 @@ jobs:
       - name: tests
         run: cargo test --workspace
 
-      # The speed table at 100,000 messages. Shared runners vary from run to run, so targets get 3x: this catches
-      # regressions of several times; the reference numbers come from the Omarchy laptop.
+  # Core-only checks can run alongside the native shell matrix. Neither needs Tauri or
+  # the frontend build, and the release benchmark no longer delays the Ubuntu shell job.
+  core-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Linux core packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libdbus-1-dev libssl-dev pkg-config
+
+      - name: Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: core-integration
+
+      - name: Local mail protocol and sync integration
+        run: bash scripts/test-mail-server-ci.sh
+
+      # Keep the same speed table and 3x shared-runner tolerance as the original check.
       - name: store_bench
-        if: runner.os == 'Linux'
+        run: cargo run --release -p tern-core --example store_bench
         env:
           TERN_BENCH_SLACK: "3"
-        run: cargo run --release -p tern-core --example store_bench

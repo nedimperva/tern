@@ -181,7 +181,17 @@ export async function send(accountId: number, draft: Draft, done: boolean, draft
   // Undo brings the message back into compose, as it was.
   const reopen = () => setCompose({ ...sending, accountId, ...draft, draftId, focus: "body", unsaved: true });
   const queued = api.send(accountId, draft, settings.sendDelay, draftId, options);
-  const everything = queued.then(async (token) => [...token, ...(done && answering ? await act("archive", [answering], false) : [])]);
+  const everything = queued.then(async (token) => {
+    if (!done || !answering) return token;
+    try {
+      return [...token, ...(await act("archive", [answering], false))];
+    } catch (e) {
+      // Sending succeeded: a later archive failure must not reopen a draft
+      // which is already queued, or discard its undo token.
+      showToast(`Message queued, but could not mark done: ${e}`, []);
+      return token;
+    }
+  });
   // The pill is there with the press, before the send is written down: a quick Z waits for that, then takes it back
   // (idea 182). It can wait up to 20 s (Settings), longer than other changes.
   const said = sendingSaid([...draft.to, ...(draft.cc ?? []), ...(draft.bcc ?? [])], options.at);
