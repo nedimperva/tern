@@ -7,6 +7,10 @@ every release needs one here before it is tagged.
 
 ## [Unreleased]
 
+### Fixed
+
+- If marking a conversation done fails after sending a reply, the already queued mail stays queued and its undo still works.
+
 ### Security
 
 - On Linux, the library Tern uses to talk to the desktop is updated for an advisory published on 2026-12-26

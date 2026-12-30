@@ -2587,8 +2587,10 @@ mod tests {
     /// The dev mail server's test account and its password.
     fn dev_account() -> (crate::models::AccountConfig, crate::secrets::Login) {
         use crate::models::{AccountConfig, Security};
-        let dir =
-            std::path::PathBuf::from(std::env::var_os("HOME").unwrap()).join(".local/share/tern-devmail");
+        use std::path::PathBuf;
+        let dir = std::env::var_os("TERN_DEVMAIL").map(PathBuf::from).unwrap_or_else(|| {
+            PathBuf::from(std::env::var_os("HOME").unwrap()).join(".local/share/tern-devmail")
+        });
         let password = std::fs::read_to_string(dir.join("test-password")).unwrap().trim().to_string();
         let config = AccountConfig {
             email: "test@localhost".into(),
