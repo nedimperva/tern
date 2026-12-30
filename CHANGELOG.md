@@ -13,9 +13,9 @@ every release needs one here before it is tagged.
 
 ### Security
 
-- On Linux, the library Tern uses to talk to the desktop is updated for an advisory published on 2026-12-26
-  (RUSTSEC-2026-0724). Another program on your computer could make a running Tern deaf to `tern --compose` and
-  `mailto:` links until you restarted it.
+- On Linux, the libraries Tern uses to talk to the desktop are updated for advisories published on 2026-12-26 and
+  2026-12-29 (RUSTSEC-2026-0724, RUSTSEC-2026-0740 and RUSTSEC-2026-0741). Another program on your computer could make a
+  running Tern deaf to `tern --compose` and `mailto:` links until you restarted it, or make it use up memory.
 
 ## [2.9.0] - 2026-12-25
 
