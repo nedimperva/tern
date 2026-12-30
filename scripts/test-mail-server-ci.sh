@@ -19,6 +19,15 @@ cleanup() {
 trap cleanup EXIT
 
 bash scripts/dev-mail-server.sh setup
+# This mailbox exercises transport and sync, not spam filtering. Do not fetch
+# mutable external spam rules on startup.
+cat >>"$TERN_DEVMAIL/config.toml" <<'EOF'
+[version]
+spam-filter = "0"
+[spam-filter]
+enable = false
+auto-update = false
+EOF
 bash scripts/dev-mail-server.sh start >"$TERN_DEVMAIL/server.log" 2>&1 &
 pid=$!
 export SSL_CERT_FILE="$TERN_DEVMAIL/tls/trust-bundle.pem"
